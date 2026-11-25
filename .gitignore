@@ -16,7 +16,11 @@ dist-ssr
 .env
 .env.*
 !.env.example
+!**/.env.example
 *.local
+**/.env
+**/.env.*
+**/.env.local
 
 # Editor directories and files
 .vscode/*
@@ -35,12 +39,29 @@ coverage
 .nyc_output
 .eslintcache
 .turbo
+*.tsbuildinfo
+.vitest/
+**/.vitest/
+.vite/
+**/.vite/
+.cache/
+**/.cache/
+
+# Local database data, cluster directories and local backups
+backups/
+*.dump
+*.tar
+*.bak
+.savelix_pgdata/
+**/.savelix_pgdata/
 
 # Private certificates and keys
 *.pem
 *.key
 *.cert
 *.crt
+*.pfx
+*.p12
 
 # Temporary files and scratch outputs
 Thumbs.db
@@ -48,4 +69,6 @@ Thumbs.db
 *.temp
 .taste-skill/
 scratch/
+staging_copy_manifest.json
+*.patch
 

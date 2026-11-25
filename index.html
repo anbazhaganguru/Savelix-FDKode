@@ -18,6 +18,18 @@
       href="https://fonts.googleapis.com/css2?family=Baskervville:ital@0;1&family=Outfit:wght@600;700;800;900&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+
+    <!-- Cloudflare Turnstile Bot Protection: DNS-Prefetch, Preconnect & Explicit Script -->
+    <link rel="dns-prefetch" href="https://challenges.cloudflare.com" />
+    <link rel="preconnect" href="https://challenges.cloudflare.com" crossorigin />
+    <script>
+      window.__turnstileLoaded = false;
+      window.onTurnstileLoaded = function () {
+        window.__turnstileLoaded = true;
+        window.dispatchEvent(new Event('turnstile:loaded'));
+      };
+    </script>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoaded" async defer></script>
   </head>
   <body>
     <div id="root"></div>

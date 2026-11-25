@@ -1,0 +1,338 @@
+import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Video,
+  ArrowLeft,
+  ShieldAlert,
+  KeyRound,
+  Info,
+  RefreshCw,
+  ExternalLink,
+  Unlink,
+  CheckCircle2,
+  AlertCircle
+} from 'lucide-react';
+import { Card } from '../../components/ui/Card.js';
+import { Badge } from '../../components/ui/Badge.js';
+import { Button } from '../../components/ui/Button.js';
+import { leadService } from '../../services/leadService.js';
+import type { AnalyticsSourceItem } from '../../types/analytics.js';
+
+export const YouTubeAnalyticsPage: React.FC = () => {
+  const [sourceData, setSourceData] = useState<AnalyticsSourceItem | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [actionMessage, setActionMessage] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
+
+  const loadStatus = () => {
+    setIsLoading(true);
+    leadService
+      .fetchAnalyticsOverview()
+      .then((overview) => {
+        const ytSource = overview.sources.find((s) => s.source_type === 'youtube');
+        setSourceData(ytSource || null);
+      })
+      .catch((err) => {
+        console.error('Failed to load YouTube analytics status', err);
+      })
+      .finally(() => {
+        setIsLoading(false);
+      });
+  };
+
+  useEffect(() => {
+    loadStatus();
+  }, []);
+
+  const handleConnect = async () => {
+    setActionMessage(null);
+    try {
+      const res = await leadService.getOAuthUrl('google');
+      if (res.url) {
+        window.location.href = res.url;
+      } else {
+        setActionMessage({
+          text: 'Google OAuth credentials (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) are not configured in the server environment. Please configure them in services/api/.env to proceed with OAuth authorization.',
+          type: 'info'
+        });
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to initiate Google OAuth authorization.';
+      setActionMessage({ text: msg, type: 'error' });
+    }
+  };
+
+  const handleSync = async () => {
+    setIsSyncing(true);
+    setActionMessage(null);
+    try {
+      const res = await leadService.syncAnalyticsSource('youtube');
+      if (res.success) {
+        setActionMessage({ text: res.message, type: 'success' });
+      } else {
+        setActionMessage({ text: res.message, type: 'info' });
+      }
+      loadStatus();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Synchronization failed.';
+      setActionMessage({ text: msg, type: 'error' });
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleDisconnect = async () => {
+    if (!window.confirm('Are you sure you want to disconnect YouTube? Stored credentials will be purged.')) {
+      return;
+    }
+    setActionMessage(null);
+    try {
+      await leadService.disconnectAnalyticsSource('youtube');
+      setActionMessage({ text: 'YouTube channel successfully disconnected.', type: 'success' });
+      loadStatus();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to disconnect channel.';
+      setActionMessage({ text: msg, type: 'error' });
+    }
+  };
+
+  const isConnected = sourceData?.sync_status === 'HEALTHY' && sourceData?.is_enabled;
+  const isError = sourceData?.sync_status === 'ERROR';
+  const isDegraded = sourceData?.sync_status === 'DEGRADED';
+
+  const oauthScopes = [
+    'https://www.googleapis.com/auth/youtube.readonly',
+    'https://www.googleapis.com/auth/yt-analytics.readonly'
+  ];
+
+  const plannedMetrics = [
+    { name: 'Clinical Video Impressions & Views', desc: 'Direct views across educational psychiatric and psychological explainers' },
+    { name: 'Audience Watch Time & Retention', desc: 'Average view duration indicating patient informational engagement' },
+    { name: 'Channel Subscriber Growth', desc: 'Net clinical community subscriber inflow' },
+    { name: 'Website Consultation Referral Clicks', desc: 'Traffic driven to savelixclinic.com from YouTube video descriptions and pinned comments' }
+  ];
+
+  return (
+    <div className="space-y-6">
+      {/* Navigation Header */}
+      <div>
+        <div className="flex items-center gap-2 mb-1">
+          <Link
+            to="/crm/analytics"
+            className="text-xs text-savelix-plum hover:underline inline-flex items-center gap-1 font-medium"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to Analytics Hub
+          </Link>
+        </div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+              <Video className="w-5 h-5 text-rose-600" />
+              YouTube Clinical Content Analytics
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Official YouTube Data API v3 and YouTube Analytics API reporting integration.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {isConnected ? (
+              <Badge variant="success">Connected & Active</Badge>
+            ) : isDegraded ? (
+              <Badge variant="warning">Quota Reached / Degraded</Badge>
+            ) : isError ? (
+              <Badge variant="danger">Token Expired / Error</Badge>
+            ) : (
+              <Badge variant="warning">Pending Authorization</Badge>
+            )}
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={loadStatus}
+              isLoading={isLoading}
+              leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+            >
+              Refresh
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Action Message Alert */}
+      {actionMessage && (
+        <div
+          className={`rounded-xl p-4 text-xs flex items-start gap-3 ${
+            actionMessage.type === 'success'
+              ? 'bg-emerald-50 border border-emerald-200 text-emerald-900'
+              : actionMessage.type === 'error'
+              ? 'bg-rose-50 border border-rose-200 text-rose-900'
+              : 'bg-blue-50 border border-blue-200 text-blue-900'
+          }`}
+        >
+          {actionMessage.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
+          )}
+          <span>{actionMessage.text}</span>
+        </div>
+      )}
+
+      {/* Strict Anti-Synthetic Data Notice */}
+      <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
+        <ShieldAlert className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+        <div className="text-xs text-amber-900 leading-relaxed">
+          <p className="font-bold">Zero Mock Data Policy (AGENTS.md Section 4)</p>
+          <p className="mt-0.5 text-amber-800">
+            Per SAVELIX master engineering policy, no estimated, synthetic, or placeholder viewer statistics will be displayed as live metrics until the official Google Cloud OAuth2 credential exchange is verified and active.
+          </p>
+        </div>
+      </div>
+
+      {/* Main Content Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-6">
+          <Card>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-savelix-purple" />
+                  Google Cloud OAuth 2.0 Authorization
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Official Google OAuth 2.0 authorization for YouTube Data & Analytics API access
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {isConnected ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleSync}
+                      isLoading={isSyncing}
+                      leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                    >
+                      Sync Now
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleDisconnect}
+                      className="text-rose-600 hover:bg-rose-50 border-rose-200"
+                      leftIcon={<Unlink className="w-3.5 h-3.5" />}
+                    >
+                      Disconnect
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleConnect}
+                    rightIcon={<ExternalLink className="w-3.5 h-3.5" />}
+                  >
+                    Connect with Google
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-4 text-xs leading-relaxed text-slate-600">
+              <p>
+                To enable YouTube metrics, the SAVELIX clinic YouTube channel owner must authorize the application via Google Cloud Console OAuth 2.0.
+              </p>
+
+              <div>
+                <span className="font-semibold text-slate-800 block mb-1">Required Google API Scopes:</span>
+                <div className="space-y-1.5 font-mono text-[11px]">
+                  {oauthScopes.map((scope) => (
+                    <div key={scope} className="bg-slate-100 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700">
+                      {scope}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <span className="font-semibold text-slate-800 block mb-1">Required Server Environment Variables (services/api/.env):</span>
+                <pre className="bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto text-[11px] font-mono leading-relaxed">
+{`GOOGLE_CLIENT_ID="<your-google-oauth-client-id>.apps.googleusercontent.com"
+GOOGLE_CLIENT_SECRET="<your-google-oauth-client-secret>"
+YOUTUBE_CHANNEL_ID="<your-youtube-channel-id>"`}
+                </pre>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100">
+                <span className="font-semibold text-slate-800 block mb-2">OAuth Authorization Protocol:</span>
+                <ol className="list-decimal list-inside space-y-1 text-slate-600 pl-1">
+                  <li>In Google Cloud Console, enable <strong className="text-slate-700">YouTube Data API v3</strong> and <strong className="text-slate-700">YouTube Analytics API</strong>.</li>
+                  <li>Configure OAuth Consent Screen and create Web Application credentials.</li>
+                  <li>Add authorized redirect URI: <code className="bg-slate-100 px-1 py-0.5 rounded">https://crm.savelixclinic.com/api/v1/crm/analytics/oauth/google/callback</code>.</li>
+                  <li>Click <strong className="text-slate-800">Connect with Google</strong> to grant read-only analytics access.</li>
+                </ol>
+              </div>
+            </div>
+          </Card>
+
+          {/* Planned Telemetry Metrics */}
+          <Card>
+            <h3 className="text-sm font-bold text-slate-900 pb-3 border-b border-slate-100">
+              Target Telemetry Schema (Live Data View)
+            </h3>
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {plannedMetrics.map((item) => (
+                <div key={item.name} className="p-3 rounded-lg bg-slate-50 border border-slate-100">
+                  <span className="text-xs font-semibold text-slate-900 block">{item.name}</span>
+                  <span className="text-[11px] text-slate-500 mt-0.5 block leading-relaxed">{item.desc}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+
+        {/* Integration Summary Sidebar */}
+        <div className="space-y-4">
+          <Card>
+            <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-3">Connection Details</h4>
+            <div className="space-y-3 text-xs">
+              <div>
+                <span className="text-slate-400 block text-[11px]">Sync Health</span>
+                <span className="font-semibold text-slate-800 block mt-0.5">
+                  {sourceData?.sync_status || 'NOT_CONFIGURED'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[11px]">API Provider</span>
+                <span className="font-medium text-slate-800">Google APIs (YouTube v3)</span>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[11px]">Last Successful Sync</span>
+                <span className="font-mono text-[11px] text-slate-600">
+                  {sourceData?.last_successful_sync_at
+                    ? new Date(sourceData.last_successful_sync_at).toLocaleString('en-IN')
+                    : 'Not synced yet'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[11px]">Attribution Tracking</span>
+                <span className="font-mono text-[11px] text-slate-600">utm_source=youtube</span>
+              </div>
+            </div>
+          </Card>
+
+          <Card variant="muted" className="p-4">
+            <div className="flex items-start gap-2.5">
+              <Info className="w-4 h-4 text-savelix-purple flex-shrink-0 mt-0.5" />
+              <p className="text-xs text-savelix-plum leading-relaxed">
+                Consultation inquiries initiated by patients viewing clinical videos or clicking pinned YouTube links are automatically tagged and tracked via the central PostgreSQL leads engine.
+              </p>
+            </div>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+};

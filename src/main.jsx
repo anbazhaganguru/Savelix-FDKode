@@ -1,9 +1,9 @@
 import React, { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
-import ErrorBoundary from './components/common/ErrorBoundary.jsx';
-import * as serviceWorkerRegistration from './services/serviceWorkerRegistration.js';
-import './styles/index.css';
+import ErrorBoundary from './shared/components/ErrorBoundary.jsx';
+import * as serviceWorkerRegistration from './shared/services/serviceWorkerRegistration.js';
+import './shared/styles/index.css';
 
 const rootElement = document.getElementById('root');
 

@@ -1,16 +1,27 @@
 {
   "name": "savelix-fkode",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
+  "workspaces": [
+    "packages/*",
+    "backend/*"
+  ],
   "scripts": {
     "dev": "vite",
+    "dev:api": "npm run dev --workspace=@savelix/api",
     "build": "vite build",
+    "build:types": "npm run build --workspace=@savelix/shared-types",
+    "build:api": "npm run build --workspace=@savelix/api",
+    "build:all": "npm run build:types && npm run build:api && npm run build",
     "lint": "oxlint",
     "preview": "vite preview",
     "test:leads": "node tests/verify-lead-submission.mjs",
     "test:motion": "node tests/verify-performance-and-reveals.mjs",
-    "test:navbar": "node tests/verify-navbar-sticky.mjs"
+    "test:navbar": "node tests/verify-navbar-sticky.mjs",
+    "test:api": "npm run test --workspace=@savelix/api",
+    "db:migrate": "npm run db:migrate --workspace=@savelix/api",
+    "db:rollback": "npm run db:rollback --workspace=@savelix/api"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
@@ -28,6 +39,7 @@
     "oxlint": "^1.81.0",
     "postcss": "^8.5.30",
     "tailwindcss": "^3.4.19",
+    "typescript": "^5.7.3",
     "vite": "^8.3.0"
   }
 }

@@ -1,32 +1,38 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import Layout from './components/layout/Layout';
-import Home from './pages/Home';
-import About from './pages/About';
-import Services from './pages/Services';
-import Conditions from './pages/Conditions';
-import EducationInternship from './pages/EducationInternship';
-import WhySavelix from './pages/WhySavelix';
-import Contact from './pages/Contact';
-import NotFound from './pages/NotFound';
-import PsychiatricCare from './pages/services/PsychiatricCare';
-import PsychologicalCounselling from './pages/services/PsychologicalCounselling';
-import PsychiatricRehabilitation from './pages/services/PsychiatricRehabilitation';
-import FamilyCounselling from './pages/services/FamilyCounselling';
-import SubstanceUseSupport from './pages/services/SubstanceUseSupport';
-import ChildAdolescentCounselling from './pages/services/ChildAdolescentCounselling';
-import InpatientSafetyMonitoring from './pages/services/InpatientSafetyMonitoring';
+import Layout from './website/components/layout/Layout';
+import CrmApp from './crm/App';
+import Home from './website/pages/Home';
+import About from './website/pages/About';
+import Services from './website/pages/Services';
+import Conditions from './website/pages/Conditions';
+import EducationInternship from './website/pages/EducationInternship';
+import WhySavelix from './website/pages/WhySavelix';
+import Contact from './website/pages/Contact';
+import NotFound from './website/pages/NotFound';
+import PsychiatricCare from './website/pages/services/PsychiatricCare';
+import PsychologicalCounselling from './website/pages/services/PsychologicalCounselling';
+import PsychiatricRehabilitation from './website/pages/services/PsychiatricRehabilitation';
+import FamilyCounselling from './website/pages/services/FamilyCounselling';
+import SubstanceUseSupport from './website/pages/services/SubstanceUseSupport';
+import ChildAdolescentCounselling from './website/pages/services/ChildAdolescentCounselling';
+import InpatientSafetyMonitoring from './website/pages/services/InpatientSafetyMonitoring';
 
 /**
  * SAVELIX Application Router
  *
  * Configured in strict adherence to SAVELIX Website Content & Structure Plan (Pages 2 & 15).
  * All approved navigation destinations are routed cleanly within the shared Layout shell.
+ * CRM operational platform routes are namespaced under /crm/* with dedicated AppShell & RBAC.
  */
 export default function App() {
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <Routes>
+        {/* CRM Application Shell (Dedicated RBAC, AuthContext, Sidebar & Header) */}
+        <Route path="crm/*" element={<CrmApp />} />
+
+        {/* Public Website Shell */}
         <Route path="/" element={<Layout />}>
           {/* Main Home Route with Hero */}
           <Route index element={<Home />} />
