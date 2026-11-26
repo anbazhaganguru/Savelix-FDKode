@@ -1,10 +1,9 @@
-import type pg from 'pg';
-import { getPool, withTransaction } from '../db/pool.js';
+import { getPool } from '../db/pool.js';
 import { sha256, generateSecureToken, timingSafeMatch } from '../crypto/tokens.js';
 import { LeadService } from './LeadService.js';
 import { IdempotencyService } from './IdempotencyService.js';
 import { AuditService } from './AuditService.js';
-import { AppError, NotFoundError, UnauthorizedError, ConflictError, ValidationError } from '../errors/AppError.js';
+import { NotFoundError, UnauthorizedError, ConflictError, ValidationError } from '../errors/AppError.js';
 import type { LeadStatus, ServiceOffering } from '@savelix/shared-types';
 
 export interface ServiceAccountRecord {

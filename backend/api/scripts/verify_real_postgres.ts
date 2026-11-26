@@ -17,8 +17,7 @@
 import pg from 'pg';
 import crypto from 'node:crypto';
 import { migrateUp, migrateDown } from '../src/db/migrator.js';
-import { getPool, closePool, withTransaction } from '../src/db/pool.js';
-import { logger } from '../src/utils/logger.js';
+import { closePool, withTransaction } from '../src/db/pool.js';
 
 const { Pool } = pg;
 

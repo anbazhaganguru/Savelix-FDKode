@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-  ALLOWED_STATUS_TRANSITIONS,
   isValidStatusTransition,
   assertValidStatusTransition
 } from '../../src/services/leadStateMachine.js';

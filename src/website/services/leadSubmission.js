@@ -130,9 +130,18 @@ export const PENDING_APPROVAL_SERVICE_MAP = {
 };
 
 /**
- * Approved Lead Sources
+ * Approved Lead Sources (Canonical + Legacy Aliases)
  */
 export const VALID_LEAD_SOURCES = new Set([
+  'website',
+  'instagram',
+  'facebook',
+  'whatsapp',
+  'google',
+  'referral',
+  'direct',
+  'other',
+  // Backward-compatible legacy aliases
   'modal_appointment',
   'contact_page',
   'internship_enquiry',
@@ -141,6 +150,22 @@ export const VALID_LEAD_SOURCES = new Set([
   'meta_ads',
   'google_ads'
 ]);
+VALID_LEAD_SOURCES.includes = function(item) {
+  return this.has(item);
+};
+
+/**
+ * Approved Entry Points
+ */
+export const VALID_ENTRY_POINTS = new Set([
+  'contact_page',
+  'booking_modal',
+  'website_form',
+  'other'
+]);
+VALID_ENTRY_POINTS.includes = function(item) {
+  return this.has(item);
+};
 
 /**
  * Standard RFC 5322-compliant email syntax validation.
@@ -332,41 +357,202 @@ export function generateIdempotencyKey() {
   throw new Error('Cryptographically secure random number generator is unavailable.');
 }
 
+const ATTRIBUTION_STORAGE_KEY = 'savelix_lead_attribution';
+
+/**
+ * Initializes and stores first-touch / session UTM parameters and external referrers.
+ * Preserves attribution while visitors navigate across the website.
+ */
+export function initAttributionTracker() {
+  if (typeof window === 'undefined') return;
+  try {
+    const search = window.location.search;
+    let urlUtms = {};
+    if (search) {
+      const params = new URLSearchParams(search);
+      const utm_source = params.get('utm_source')?.trim().slice(0, 100);
+      const utm_medium = params.get('utm_medium')?.trim().slice(0, 100);
+      const utm_campaign = params.get('utm_campaign')?.trim().slice(0, 150);
+      const utm_content = params.get('utm_content')?.trim().slice(0, 150);
+      const utm_term = params.get('utm_term')?.trim().slice(0, 150);
+
+      if (utm_source || utm_medium || utm_campaign || utm_content || utm_term) {
+        urlUtms = {
+          utm_source: utm_source || undefined,
+          utm_medium: utm_medium || undefined,
+          utm_campaign: utm_campaign || undefined,
+          utm_content: utm_content || undefined,
+          utm_term: utm_term || undefined
+        };
+      }
+    }
+
+    let referrer = undefined;
+    if (typeof document !== 'undefined' && document.referrer) {
+      const ref = document.referrer.trim().slice(0, 500);
+      if (ref && !ref.includes(window.location.hostname)) {
+        referrer = ref;
+      }
+    }
+
+    if (Object.keys(urlUtms).length > 0 || referrer) {
+      let existing = {};
+      try {
+        const existingRaw = window.sessionStorage.getItem(ATTRIBUTION_STORAGE_KEY);
+        if (existingRaw) {
+          existing = JSON.parse(existingRaw) || {};
+        }
+      } catch {}
+
+      const merged = {
+        ...existing,
+        ...urlUtms,
+        referrer: referrer || existing.referrer
+      };
+
+      try {
+        window.sessionStorage.setItem(ATTRIBUTION_STORAGE_KEY, JSON.stringify(merged));
+      } catch {}
+    }
+  } catch {
+    // Ignore storage errors in restricted browser contexts
+  }
+}
+
+// Auto-run on module load in browser
+if (typeof window !== 'undefined') {
+  initAttributionTracker();
+}
+
 /**
  * Extracts browser-side UTM marketing attribution and referrer safely.
+ * Checks active URL search parameters first, falling back to session-preserved attribution.
+ * Resolves normalized lead source (website, instagram, facebook, whatsapp, google, referral, direct, other).
  * @returns {object}
  */
-export function extractAttribution() {
+export function extractAttribution(options = {}) {
+  let requestedEntryPoint = options?.entryPoint || options?.entry_point;
+  if (requestedEntryPoint && !VALID_ENTRY_POINTS.has(requestedEntryPoint)) {
+    requestedEntryPoint = 'other';
+  }
+
   const attribution = {
+    source: 'direct',
     source_page: undefined,
-    referrer: undefined,
-    utm_source: undefined,
-    utm_medium: undefined,
-    utm_campaign: undefined,
-    utm_content: undefined,
-    utm_term: undefined
+    referrer: null,
+    utm_source: null,
+    utm_medium: null,
+    utm_campaign: null,
+    utm_content: null,
+    utm_term: null,
+    entry_point: requestedEntryPoint || 'booking_modal',
+    resolved_source: 'direct'
   };
 
   if (typeof window !== 'undefined') {
     try {
       attribution.source_page = window.location.pathname ? window.location.pathname.slice(0, 255) : undefined;
-      if (typeof document !== 'undefined' && document.referrer) {
-        attribution.referrer = document.referrer.slice(0, 500);
-      }
+
+      const cleanParam = (val, maxLen = 100) => {
+        if (!val || typeof val !== 'string') return null;
+        const cleaned = val.replace(/<[^>]*>/g, '').replace(/[\r\n\t]/g, ' ').trim();
+        return cleaned.slice(0, maxLen) || null;
+      };
+
+      // 1. Current URL Query Parameters
+      let currentUtms = {};
       const search = window.location.search;
       if (search) {
         const params = new URLSearchParams(search);
-        attribution.utm_source = params.get('utm_source')?.slice(0, 100) || undefined;
-        attribution.utm_medium = params.get('utm_medium')?.slice(0, 100) || undefined;
-        attribution.utm_campaign = params.get('utm_campaign')?.slice(0, 150) || undefined;
-        attribution.utm_content = params.get('utm_content')?.slice(0, 150) || undefined;
-        attribution.utm_term = params.get('utm_term')?.slice(0, 150) || undefined;
+        const utm_source = cleanParam(params.get('utm_source'), 100);
+        const utm_medium = cleanParam(params.get('utm_medium'), 100);
+        const utm_campaign = cleanParam(params.get('utm_campaign'), 100);
+        const utm_content = cleanParam(params.get('utm_content'), 100);
+        const utm_term = cleanParam(params.get('utm_term'), 100);
+
+        if (utm_source || utm_medium || utm_campaign || utm_content || utm_term) {
+          currentUtms = {
+            utm_source: utm_source || undefined,
+            utm_medium: utm_medium || undefined,
+            utm_campaign: utm_campaign || undefined,
+            utm_content: utm_content || undefined,
+            utm_term: utm_term || undefined
+          };
+        }
+      }
+
+      // 2. Session-Preserved Attribution
+      let storedUtms = {};
+      try {
+        const raw = window.sessionStorage.getItem(ATTRIBUTION_STORAGE_KEY);
+        if (raw) storedUtms = JSON.parse(raw) || {};
+      } catch {}
+
+      const effectiveUtmSource = currentUtms.utm_source || storedUtms.utm_source;
+      const effectiveUtmMedium = currentUtms.utm_medium || storedUtms.utm_medium;
+      const effectiveUtmCampaign = currentUtms.utm_campaign || storedUtms.utm_campaign;
+      const effectiveUtmContent = currentUtms.utm_content || storedUtms.utm_content;
+      const effectiveUtmTerm = currentUtms.utm_term || storedUtms.utm_term;
+
+      let effectiveReferrer = undefined;
+      if (typeof document !== 'undefined' && document.referrer) {
+        effectiveReferrer = document.referrer.slice(0, 500);
+      } else if (storedUtms.referrer) {
+        effectiveReferrer = storedUtms.referrer.slice(0, 500);
+      }
+
+      attribution.utm_source = effectiveUtmSource || null;
+      attribution.utm_medium = effectiveUtmMedium || null;
+      attribution.utm_campaign = effectiveUtmCampaign || null;
+      attribution.utm_content = effectiveUtmContent || null;
+      attribution.utm_term = effectiveUtmTerm || null;
+      attribution.referrer = effectiveReferrer || null;
+
+      // 3. Normalized Source Resolution
+      if (effectiveUtmSource) {
+        const norm = effectiveUtmSource.toLowerCase().trim();
+        if (norm.includes('instagram') || norm === 'ig' || norm.startsWith('ig_') || norm === 'insta') {
+          attribution.resolved_source = 'instagram';
+        } else if (norm.includes('facebook') || norm === 'fb' || norm === 'meta') {
+          attribution.resolved_source = 'facebook';
+        } else if (norm.includes('whatsapp') || norm === 'wa') {
+          attribution.resolved_source = 'whatsapp';
+        } else if (norm.includes('google') || norm.includes('adwords') || norm === 'cpc' || norm === 'gads') {
+          attribution.resolved_source = 'google';
+        } else if (norm.includes('referral') || norm === 'ref') {
+          attribution.resolved_source = 'referral';
+        } else if (norm === 'website' || norm === 'web' || norm === 'organic') {
+          attribution.resolved_source = 'website';
+        } else if (norm === 'direct') {
+          attribution.resolved_source = 'direct';
+        } else {
+          attribution.resolved_source = 'other';
+        }
+      } else if (effectiveReferrer) {
+        const refNorm = effectiveReferrer.toLowerCase();
+        if (refNorm.includes('instagram.com')) {
+          attribution.resolved_source = 'instagram';
+        } else if (refNorm.includes('facebook.com') || refNorm.includes('fb.com')) {
+          attribution.resolved_source = 'facebook';
+        } else if (refNorm.includes('whatsapp.com')) {
+          attribution.resolved_source = 'whatsapp';
+        } else if (refNorm.includes('google.com') || refNorm.includes('google.co.in') || refNorm.includes('google.')) {
+          attribution.resolved_source = 'google';
+        } else if (!refNorm.includes('savelix') && !refNorm.includes('localhost') && !refNorm.includes('127.0.0.1')) {
+          attribution.resolved_source = 'referral';
+        } else {
+          attribution.resolved_source = 'direct';
+        }
+      } else {
+        // Untagged traffic with no external referrer is classified as 'direct'
+        attribution.resolved_source = 'direct';
       }
     } catch {
       // Ignore attribution extraction failures
     }
   }
 
+  attribution.source = attribution.resolved_source;
   return attribution;
 }
 
@@ -383,6 +569,15 @@ export function getApiBaseUrl() {
 
   if (envUrl && typeof envUrl === 'string' && envUrl.trim() !== '') {
     return envUrl.trim().replace(/\/+$/, '');
+  }
+
+  // Preview mode fallback: return empty string so preview UI functions without unhandled exception
+  const isPreview =
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_PREVIEW_MODE === 'true') ||
+    (typeof process !== 'undefined' && process.env?.VITE_PREVIEW_MODE === 'true');
+
+  if (isPreview) {
+    return '';
   }
 
   // Development and test fallback only: strictly excluded from production builds
@@ -520,8 +715,26 @@ export async function submitLeadToApi(params) {
     }
   }
 
+  // Resolve Entry Point (Contact Page, Booking Modal, Website Form, Other)
+  let entryPoint = params.entry_point || params.entryPoint;
+  if (!entryPoint) {
+    if (params.source === 'contact_page') {
+      entryPoint = 'contact_page';
+    } else if (params.source === 'modal_appointment') {
+      entryPoint = 'booking_modal';
+    } else {
+      entryPoint = 'booking_modal';
+    }
+  }
+
   // 6. Extract Marketing Attribution
-  const attribution = extractAttribution();
+  const attribution = extractAttribution({ entryPoint });
+
+  // Resolve Lead Source (Website, Instagram, Facebook, WhatsApp, Google, Referral, Direct, Other)
+  let resolvedSource = attribution.resolved_source || 'direct';
+  if (params.source && ['website', 'instagram', 'facebook', 'whatsapp', 'google', 'referral', 'direct', 'other'].includes(String(params.source).toLowerCase())) {
+    resolvedSource = String(params.source).toLowerCase();
+  }
 
   // 7. Build Strict API Payload
   const payload = {
@@ -531,20 +744,34 @@ export async function submitLeadToApi(params) {
     service_requested: serviceResult.offering,
     custom_service_description: customDescription ? customDescription.slice(0, 255) : undefined,
     notes: notes ? notes.slice(0, 2000) : undefined,
-    source: source,
-    source_page: attribution.source_page,
-    utm_source: attribution.utm_source,
-    utm_medium: attribution.utm_medium,
-    utm_campaign: attribution.utm_campaign,
-    utm_content: attribution.utm_content,
-    utm_term: attribution.utm_term,
-    referrer: attribution.referrer,
+    source: resolvedSource,
+    entry_point: entryPoint,
+    source_page: attribution.source_page || undefined,
+    utm_source: attribution.utm_source || undefined,
+    utm_medium: attribution.utm_medium || undefined,
+    utm_campaign: attribution.utm_campaign || undefined,
+    utm_content: attribution.utm_content || undefined,
+    utm_term: attribution.utm_term || undefined,
+    referrer: attribution.referrer || undefined,
     hp_clinical_validation: honeypot || undefined,
     cf_turnstile_token: turnstileToken
   };
 
   // 8. Network Dispatch with Timeout and Bounded Idempotent Retry
-  const apiUrl = `${getApiBaseUrl()}/public/leads`;
+  const apiBase = getApiBaseUrl();
+  const isPreview =
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_PREVIEW_MODE === 'true') ||
+    (typeof process !== 'undefined' && process.env?.VITE_PREVIEW_MODE === 'true');
+
+  if (isPreview && !apiBase) {
+    return {
+      success: false,
+      errorType: 'PREVIEW_MODE',
+      message: 'GitHub Pages Preview Mode: Backend API is not connected. Consultation enquiry submissions are disabled in static preview mode.'
+    };
+  }
+
+  const apiUrl = `${apiBase}/public/leads`;
 
   const timeoutMs = typeof params.timeoutMs === 'number' && params.timeoutMs > 0
     ? params.timeoutMs

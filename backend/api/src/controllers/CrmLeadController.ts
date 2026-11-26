@@ -171,7 +171,15 @@ export class CrmLeadController {
 
   public static async getDashboardMetrics(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const metrics = await LeadService.getDashboardMetrics();
+      const days = req.query.days !== undefined ? parseInt(req.query.days as string, 10) : undefined;
+      const startDate = typeof req.query.startDate === 'string' ? req.query.startDate : undefined;
+      const endDate = typeof req.query.endDate === 'string' ? req.query.endDate : undefined;
+
+      const metrics = await LeadService.getDashboardMetrics({
+        days: days !== undefined && !isNaN(days) ? days : undefined,
+        startDate,
+        endDate
+      });
 
       res.status(200).json({
         success: true,

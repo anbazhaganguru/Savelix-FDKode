@@ -28,10 +28,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
 
       - name: Install dependencies (clean reproducible install)
@@ -43,12 +43,22 @@ jobs:
       - name: Run lead submission verification tests
         run: npm run test:leads
 
+      - name: Run lead attribution verification tests
+        run: npm run test:attribution
+
       - name: Configure GitHub Pages
         id: pages
         uses: actions/configure-pages@v5
 
       - name: Build production bundle
-        run: npm run build
+        run: |
+          if [ -n "${{ vars.VITE_API_BASE_URL }}" ]; then
+            echo "Building with configured production VITE_API_BASE_URL"
+            npm run build
+          else
+            echo "VITE_API_BASE_URL not configured. Building static preview bundle for GitHub Pages"
+            npm run build:preview
+          fi
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}

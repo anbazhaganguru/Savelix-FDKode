@@ -227,6 +227,7 @@ export default function AppointmentModal({ isOpen, onClose }) {
         customService: formData.customService,
         notes: formData.notes,
         source: 'modal_appointment',
+        entry_point: 'booking_modal',
         honeypot: formData.hp_clinical_validation,
         cf_turnstile_token: token,
         idempotencyKey: idempotencyKeyRef.current

@@ -86,7 +86,6 @@ describe.skipIf(!isRealPgTestMode())(
     expect(statuses).toEqual([201, 422]);
 
     const conflictRes = resA.status === 422 ? resA : resB;
-    const successRes = resA.status === 201 ? resA : resB;
 
     expect(conflictRes.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
     expect(conflictRes.body.error.message).toContain('Idempotency key was previously used with a different request payload');

@@ -49,8 +49,10 @@ export interface DashboardMetrics {
     completed_count: number;
     total_active_leads: number;
   };
-  source_breakdown: Array<{ source: string; count: number }>;
+  source_breakdown: Array<{ source: string; count: number; percentage?: number }>;
+  entry_point_breakdown?: Array<{ entry_point: string; count: number; percentage?: number }>;
   recent_trend: Array<{ date: string; count: number }>;
+  total_in_period?: number;
 }
 
 export interface WebsiteAnalytics {
@@ -202,8 +204,14 @@ export const leadService = {
     return res.data;
   },
 
-  async fetchDashboardMetrics(): Promise<DashboardMetrics> {
-    const res = await apiClient<{ success: boolean; data: DashboardMetrics }>('/api/v1/crm/dashboard/metrics', {
+  async fetchDashboardMetrics(params?: { days?: number; startDate?: string; endDate?: string }): Promise<DashboardMetrics> {
+    const query = new URLSearchParams();
+    if (params?.days !== undefined) query.set('days', String(params.days));
+    if (params?.startDate) query.set('startDate', params.startDate);
+    if (params?.endDate) query.set('endDate', params.endDate);
+    const qs = query.toString() ? `?${query.toString()}` : '';
+
+    const res = await apiClient<{ success: boolean; data: DashboardMetrics }>(`/api/v1/crm/dashboard/metrics${qs}`, {
       method: 'GET'
     });
     return res.data;

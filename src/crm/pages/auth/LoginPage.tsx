@@ -7,7 +7,7 @@ import { Button } from '../../components/ui/Button.js';
 import { Alert } from '../../components/ui/Alert.js';
 
 export const LoginPage: React.FC = () => {
-  const { isAuthenticated, login, recoveryLogin, error, clearError } = useAuth();
+  const { isAuthenticated, login, recoveryLogin, enterPreviewDemo, error, clearError } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -84,6 +84,32 @@ export const LoginPage: React.FC = () => {
       </div>
 
       <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-md">
+        {/* Static Preview Mode Warning & UI Demo Access */}
+        {typeof import.meta !== 'undefined' && import.meta.env?.VITE_PREVIEW_MODE === 'true' && (
+          <div className="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+              <div className="space-y-2">
+                <p className="font-semibold text-amber-900">GitHub Pages Static Preview Mode</p>
+                <p className="text-amber-800 leading-relaxed">
+                  This preview deployment runs without a live backend API or PostgreSQL database. Staff authentication is disabled in this environment.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    enterPreviewDemo();
+                    navigate('/crm/dashboard');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-medium text-xs transition-colors shadow-xs"
+                >
+                  Explore CRM UI (Static Demo)
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="bg-white py-8 px-6 shadow-xl rounded-2xl sm:px-10 border border-slate-200">
           {/* Error Banner */}
           {error && (

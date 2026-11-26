@@ -12,7 +12,37 @@ export const LeadStatusSchema = z.enum([
 ]);
 export type LeadStatus = z.infer<typeof LeadStatusSchema>;
 
+export const CANONICAL_LEAD_SOURCES = [
+  'website',
+  'instagram',
+  'facebook',
+  'whatsapp',
+  'google',
+  'referral',
+  'direct',
+  'other'
+] as const;
+
+export const LEGACY_LEAD_SOURCES = [
+  'modal_appointment',
+  'contact_page',
+  'internship_enquiry',
+  'manual_crm',
+  'phone_inquiry',
+  'meta_ads',
+  'google_ads'
+] as const;
+
 export const LeadSourceSchema = z.enum([
+  'website',
+  'instagram',
+  'facebook',
+  'whatsapp',
+  'google',
+  'referral',
+  'direct',
+  'other',
+  // Backward compatibility with legacy callers & test fixtures
   'modal_appointment',
   'contact_page',
   'internship_enquiry',
@@ -22,6 +52,14 @@ export const LeadSourceSchema = z.enum([
   'google_ads'
 ]);
 export type LeadSource = z.infer<typeof LeadSourceSchema>;
+
+export const EntryPointSchema = z.enum([
+  'contact_page',
+  'booking_modal',
+  'website_form',
+  'other'
+]);
+export type EntryPoint = z.infer<typeof EntryPointSchema>;
 
 export const ServiceOfferingSchema = z.enum([
   'psychiatric_care',
@@ -43,14 +81,15 @@ export const PublicLeadSubmissionSchema = z.object({
   service_requested: ServiceOfferingSchema,
   custom_service_description: z.string().trim().max(255, 'Custom service description cannot exceed 255 characters').optional(),
   notes: z.string().trim().max(2000, 'Notes cannot exceed 2000 characters').optional(),
-  source: LeadSourceSchema.default('modal_appointment'),
-  source_page: z.string().trim().max(255).optional(),
-  utm_source: z.string().trim().max(100).optional(),
-  utm_medium: z.string().trim().max(100).optional(),
-  utm_campaign: z.string().trim().max(150).optional(),
-  utm_content: z.string().trim().max(150).optional(),
-  utm_term: z.string().trim().max(150).optional(),
-  referrer: z.string().trim().max(500).optional(),
+  source: LeadSourceSchema.optional(),
+  entry_point: EntryPointSchema.optional(),
+  source_page: z.string().trim().max(255).nullable().optional(),
+  utm_source: z.string().trim().max(100).nullable().optional(),
+  utm_medium: z.string().trim().max(100).nullable().optional(),
+  utm_campaign: z.string().trim().max(150).nullable().optional(),
+  utm_content: z.string().trim().max(150).nullable().optional(),
+  utm_term: z.string().trim().max(150).nullable().optional(),
+  referrer: z.string().trim().max(500).nullable().optional(),
   hp_clinical_validation: z.string().optional(),
   cf_turnstile_token: z.string().trim().max(2048, 'Turnstile token exceeds maximum length').optional().or(z.literal(''))
 });

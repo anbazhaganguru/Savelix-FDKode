@@ -114,6 +114,14 @@ export function createTestDb(): { db: IMemoryDb; pool: pg.Pool } {
     db.public.none(rawSql002);
   }
 
+  // Apply Migration 003 (lead_source_and_entry_point_tracking)
+  const mig003Path = path.resolve(__dirname, '../../../../database/migrations/003_lead_source_and_entry_point_tracking.sql');
+  if (fs.existsSync(mig003Path)) {
+    const rawSql003 = fs.readFileSync(mig003Path, 'utf8');
+    const cleanSql003 = rawSql003.replace(/\s+USING\s+[^;]+/gi, '');
+    db.public.none(cleanSql003);
+  }
+
   const adapter = db.adapters.createPg();
   const pool = new adapter.Pool() as unknown as pg.Pool;
 

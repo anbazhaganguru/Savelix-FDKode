@@ -33,15 +33,20 @@ const getBase = () => {
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const isProduction = mode === 'production';
+  const isPreview = mode === 'preview' || env.VITE_PREVIEW_MODE === 'true' || process.env.VITE_PREVIEW_MODE === 'true';
   const apiBaseUrl = (env.VITE_API_BASE_URL || process.env.VITE_API_BASE_URL || '').trim();
 
-  // Enforce mandatory and valid VITE_API_BASE_URL for production builds
-  if (isProduction && command === 'build') {
+  // Handle preview builds (e.g. GitHub Pages static showcase without live backend API)
+  if (isPreview) {
+    console.log('\n[PREVIEW BUILD] Building static preview mode for GitHub Pages.');
+    console.log('[PREVIEW BUILD] Note: Live backend API and PostgreSQL database are NOT connected in preview mode.\n');
+  } else if (isProduction && command === 'build') {
+    // Enforce mandatory and valid VITE_API_BASE_URL for production builds
     if (!apiBaseUrl) {
       throw new Error(
         '\n[FATAL CONFIGURATION ERROR] VITE_API_BASE_URL is missing for production build.\n' +
-        'Production builds cannot default to localhost:4000.\n' +
-        'Please supply VITE_API_BASE_URL in your build environment (e.g. ${{ vars.VITE_API_BASE_URL }} in GitHub Actions).\n'
+        'Production builds require an explicitly configured backend API URL and cannot default to localhost.\n' +
+        'Please configure VITE_API_BASE_URL in your build environment (e.g. GitHub Repository Settings -> Secrets and variables -> Actions -> Variables -> VITE_API_BASE_URL).\n'
       );
     }
 
@@ -51,7 +56,7 @@ export default defineConfig(({ mode, command }) => {
       if (['localhost', '127.0.0.1', '0.0.0.0', '::1'].includes(hostname)) {
         throw new Error(
           `\n[FATAL CONFIGURATION ERROR] VITE_API_BASE_URL cannot point to localhost/loopback in production (${apiBaseUrl}).\n` +
-          'Please specify a valid public API endpoint (e.g. https://api.savelixclinic.com/api/v1).\n'
+          'Please specify a valid public HTTPS API endpoint (e.g. https://<your-api-domain>/api/v1).\n'
         );
       }
       if (!['http:', 'https:'].includes(parsed.protocol)) {
@@ -65,13 +70,16 @@ export default defineConfig(({ mode, command }) => {
       }
       throw new Error(
         `\n[FATAL CONFIGURATION ERROR] VITE_API_BASE_URL is not a valid URL: "${apiBaseUrl}".\n` +
-        'Expected a valid URL such as "https://api.savelixclinic.com/api/v1".\n'
+        'Expected a valid URL such as "https://<your-api-domain>/api/v1".\n'
       );
     }
   }
 
   return {
     base: getBase(),
+    define: {
+      'import.meta.env.VITE_PREVIEW_MODE': JSON.stringify(isPreview ? 'true' : 'false')
+    },
     server: {
       proxy: {
         '/api': {

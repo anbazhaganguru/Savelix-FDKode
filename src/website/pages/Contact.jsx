@@ -144,6 +144,7 @@ export default function Contact() {
         customService: formData.customService,
         notes: formData.message,
         source: 'contact_page',
+        entry_point: 'contact_page',
         honeypot: formData.hp_clinical_validation,
         cf_turnstile_token: token,
         idempotencyKey: idempotencyKeyRef.current

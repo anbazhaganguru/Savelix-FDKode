@@ -4,7 +4,6 @@ import { createTestDb, tearDownTestDb } from '../helpers/testDb.js';
 import { LeadService } from '../../src/services/LeadService.js';
 import { AuditService } from '../../src/services/AuditService.js';
 import { AuthService } from '../../src/services/AuthService.js';
-import { generateReferenceCode } from '../../src/utils/referenceCode.js';
 
 describe('Strict Database Query Optimization & ZERO N+1 Regression Suite', () => {
   let pool: pg.Pool;

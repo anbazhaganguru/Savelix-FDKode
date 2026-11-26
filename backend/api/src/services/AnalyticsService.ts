@@ -1,11 +1,9 @@
 import crypto from 'node:crypto';
-import pg from 'pg';
 import { getPool } from '../db/pool.js';
 import { getConfig } from '../config/env.js';
 import { encryptClinicalNotes, decryptClinicalNotes } from '../crypto/encryption.js';
 import { AuditService } from './AuditService.js';
 import { AppError, UnauthorizedError } from '../errors/AppError.js';
-import { logger } from '../utils/logger.js';
 import type { AnalyticsSourceType, SyncHealth } from '@savelix/shared-types';
 
 export interface AnalyticsSourceOverview {
@@ -491,7 +489,7 @@ export class AnalyticsService {
     try {
       const decryptedJson = decryptClinicalNotes(vaultRef);
       credentials = JSON.parse(decryptedJson);
-    } catch (err) {
+    } catch {
       await pool.query(
         `UPDATE analytics_sources SET sync_status = 'ERROR', error_details = 'Corrupted credentials' WHERE id = $1`,
         [source.id]

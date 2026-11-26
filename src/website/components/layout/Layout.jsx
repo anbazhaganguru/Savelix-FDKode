@@ -7,6 +7,7 @@ import ScrollToTop from '../common/ScrollToTop';
 import MotionOrchestrator from '../common/MotionOrchestrator';
 import SmoothScrollProvider from '../../context/SmoothScrollProvider';
 import { useSmoothScroll } from '../../hooks/useSmoothScroll';
+import { initAttributionTracker } from '../../services/leadSubmission';
 
 /**
  * SAVELIX Shared Layout Shell
@@ -29,6 +30,10 @@ export default function Layout() {
 function LayoutContent() {
   const [isAppointmentModalOpen, setIsAppointmentModalOpen] = useState(false);
   const smoothScroll = useSmoothScroll();
+
+  useEffect(() => {
+    initAttributionTracker();
+  }, []);
 
   useEffect(() => {
     if (isAppointmentModalOpen) {

@@ -3,7 +3,7 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
-import { getPool, closePool, withTransaction } from './pool.js';
+import { closePool, withTransaction } from './pool.js';
 import { logger } from '../utils/logger.js';
 
 export { closePool } from './pool.js';

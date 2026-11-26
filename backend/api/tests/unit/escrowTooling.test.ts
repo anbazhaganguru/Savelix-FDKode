@@ -9,11 +9,9 @@ import {
   createEscrowContainer,
   writeContainerAtomically,
   assertNoPassphraseInArgvOrEnv,
-  buildCanonicalAad,
   wipeBuffer,
   loadHistoricalKeyMaterial,
   APPROVED_HISTORICAL_KEYS,
-  FORBIDDEN_ESCROW_KEYS,
   ESCROW_FORMAT_VERSION,
   ESCROW_ALGORITHM,
   SCRYPT_PARAMS,
@@ -23,10 +21,7 @@ import {
   recoverEscrowPayload,
   validateEscrowContainer,
   decryptEnvelopeWithKey,
-  isMainModule,
-  ALLOWED_CONTAINER_KEYS,
-  ALLOWED_KDF_KEYS,
-  ALLOWED_KDF_PARAMS_KEYS
+  isMainModule
 } from '../../src/scripts/recover_legacy_key.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

@@ -2,9 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import pg from 'pg';
 import {
   migrateUp,
   getAppliedMigrations,
@@ -15,7 +13,6 @@ import {
 } from '../../src/db/migrator.js';
 import { getPool } from '../../src/db/pool.js';
 
-const { Pool } = pg;
 const ALLOWED_TEST_DB = 'savelix_crm_auth_test';
 
 function resolveRealPgUrl(): string | null {
@@ -203,7 +200,6 @@ describe('Production Database Migration Runner (Issue 4)', () => {
         expect(result.stderr).toContain('Migration failed');
 
         // Verifies failed migration was NOT recorded in _migrations
-        const pool = getPool();
         const check = spawnSync(process.execPath, [
           '-e',
           `import('pg').then(async ({ Pool }) => {

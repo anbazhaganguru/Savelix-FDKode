@@ -7,11 +7,12 @@ import { assertValidStatusTransition } from './leadStateMachine.js';
 import { IdempotencyService } from './IdempotencyService.js';
 import { CaptchaService } from './CaptchaService.js';
 import { AuditService } from './AuditService.js';
-import { AppError, NotFoundError, ConflictError, ValidationError } from '../errors/AppError.js';
+import { NotFoundError, ConflictError, ValidationError } from '../errors/AppError.js';
 import type {
   PublicLeadSubmission,
   LeadStatus,
   LeadSource,
+  EntryPoint,
   ServiceOffering
 } from '@savelix/shared-types';
 
@@ -25,6 +26,7 @@ export interface LeadRecord {
   custom_service_description: string | null;
   clinical_notes_encrypted: string | null;
   source: LeadSource;
+  entry_point: EntryPoint;
   source_page: string | null;
   utm_source: string | null;
   utm_medium: string | null;
@@ -53,6 +55,7 @@ export interface LeadDetailsResponse {
   clinical_notes: string | null;
   canonical_status: LeadStatus;
   source: LeadSource;
+  entry_point: EntryPoint;
   source_page: string | null;
   utm_source: string | null;
   utm_medium: string | null;
@@ -67,7 +70,111 @@ export interface LeadDetailsResponse {
   updated_at: string;
 }
 
+/**
+ * Normalizes inbound lead source and entry point based on strict attribution rules:
+ * - Normalized Sources: website, instagram, facebook, whatsapp, google, referral, direct, other
+ * - Entry Points: contact_page, booking_modal, website_form, other
+ * - Source and entry point are strictly separate fields.
+ * - Normal untagged traffic is classified as 'direct'.
+ */
+export function normalizeLeadAttribution(input: {
+  source?: string | null;
+  rawSource?: string | null;
+  entry_point?: string | null;
+  utm_source?: string | null;
+  referrer?: string | null;
+}): { source: LeadSource; entry_point: EntryPoint } {
+  // 1. Determine Entry Point
+  let entryPoint: EntryPoint = 'booking_modal';
+  const rawEntryPoint = (input.entry_point || '').trim().toLowerCase();
+  const rawSource = (input.source || input.rawSource || '').trim().toLowerCase();
+
+  if (rawEntryPoint === 'contact_page' || rawEntryPoint === 'contact page') {
+    entryPoint = 'contact_page';
+  } else if (rawEntryPoint === 'booking_modal' || rawEntryPoint === 'booking modal' || rawEntryPoint === 'modal') {
+    entryPoint = 'booking_modal';
+  } else if (rawEntryPoint === 'website_form' || rawEntryPoint === 'website form') {
+    entryPoint = 'website_form';
+  } else if (rawEntryPoint === 'other') {
+    entryPoint = 'other';
+  } else if (input.entry_point && input.entry_point.trim() !== '') {
+    entryPoint = 'other';
+  } else if (rawSource === 'contact_page') {
+    entryPoint = 'contact_page';
+  } else if (rawSource === 'modal_appointment') {
+    entryPoint = 'booking_modal';
+  } else if (rawSource === 'meta_ads' || rawSource === 'google_ads') {
+    entryPoint = 'website_form';
+  } else if (rawSource === 'phone_inquiry' || rawSource === 'internship_enquiry' || rawSource === 'manual_crm') {
+    entryPoint = 'other';
+  }
+
+  // 2. Determine Lead Source
+  const utmSource = (input.utm_source || '').trim().toLowerCase();
+  const referrer = (input.referrer || '').trim().toLowerCase();
+
+  let resolvedSource: LeadSource = 'direct';
+
+  // Priority 1: Normalized UTM Source (highest attribution fidelity)
+  if (utmSource) {
+    if (utmSource.includes('instagram') || utmSource === 'ig' || utmSource.includes('ig_') || utmSource === 'insta') {
+      resolvedSource = 'instagram';
+    } else if (utmSource.includes('facebook') || utmSource === 'fb' || utmSource.includes('meta')) {
+      resolvedSource = 'facebook';
+    } else if (utmSource.includes('whatsapp') || utmSource === 'wa') {
+      resolvedSource = 'whatsapp';
+    } else if (utmSource.includes('google') || utmSource.includes('adwords') || utmSource === 'cpc' || utmSource === 'gads') {
+      resolvedSource = 'google';
+    } else if (utmSource.includes('referral') || utmSource === 'ref') {
+      resolvedSource = 'referral';
+    } else if (utmSource === 'website' || utmSource === 'web' || utmSource === 'organic') {
+      resolvedSource = 'website';
+    } else if (utmSource === 'direct') {
+      resolvedSource = 'direct';
+    } else {
+      resolvedSource = 'other';
+    }
+  }
+  // Priority 2: Referrer inspection
+  else if (referrer) {
+    if (referrer.includes('instagram.com')) {
+      resolvedSource = 'instagram';
+    } else if (referrer.includes('facebook.com') || referrer.includes('fb.com')) {
+      resolvedSource = 'facebook';
+    } else if (referrer.includes('whatsapp.com')) {
+      resolvedSource = 'whatsapp';
+    } else if (referrer.includes('google.com') || referrer.includes('google.co.in') || referrer.includes('google.')) {
+      resolvedSource = 'google';
+    } else if (!referrer.includes('savelix') && !referrer.includes('localhost') && !referrer.includes('127.0.0.1')) {
+      resolvedSource = 'referral';
+    } else {
+      resolvedSource = 'direct';
+    }
+  }
+  // Priority 3: Explicitly passed canonical or legacy source
+  else if (rawSource) {
+    if (['website', 'instagram', 'facebook', 'whatsapp', 'google', 'referral', 'direct', 'other'].includes(rawSource)) {
+      resolvedSource = rawSource as LeadSource;
+    } else if (rawSource === 'modal_appointment' || rawSource === 'contact_page') {
+      resolvedSource = 'website';
+    } else if (rawSource === 'meta_ads') {
+      resolvedSource = 'facebook';
+    } else if (rawSource === 'google_ads') {
+      resolvedSource = 'google';
+    } else {
+      resolvedSource = 'other';
+    }
+  }
+  // Priority 4: Untagged traffic default rule
+  else {
+    resolvedSource = 'direct';
+  }
+
+  return { source: resolvedSource, entry_point: entryPoint };
+}
+
 export class LeadService {
+  public static normalizeLeadAttribution = normalizeLeadAttribution;
   /**
    * Public Lead Ingestion Endpoint logic.
    * Handles Turnstile verification, honeypot silent drop, encryption of clinical notes,
@@ -183,13 +290,29 @@ export class LeadService {
         }
       }
 
+      // 5. Normalize Attribution & Entry Point
+      const attribution = normalizeLeadAttribution({
+        source: input.source,
+        entry_point: input.entry_point,
+        utm_source: input.utm_source,
+        referrer: input.referrer
+      });
+
+      const sanitizedUtmSource = input.utm_source ? input.utm_source.trim().slice(0, 100) : null;
+      const sanitizedUtmMedium = input.utm_medium ? input.utm_medium.trim().slice(0, 100) : null;
+      const sanitizedUtmCampaign = input.utm_campaign ? input.utm_campaign.trim().slice(0, 150) : null;
+      const sanitizedUtmContent = input.utm_content ? input.utm_content.trim().slice(0, 150) : null;
+      const sanitizedUtmTerm = input.utm_term ? input.utm_term.trim().slice(0, 150) : null;
+      const sanitizedReferrer = input.referrer ? input.referrer.trim().slice(0, 500) : null;
+      const sanitizedSourcePage = input.source_page ? input.source_page.trim().slice(0, 255) : null;
+
       const insertLeadSql = `
         INSERT INTO leads (
           reference_code, full_name, phone, email, service_requested,
-          custom_service_description, clinical_notes_encrypted, source, source_page,
+          custom_service_description, clinical_notes_encrypted, source, entry_point, source_page,
           utm_source, utm_medium, utm_campaign, utm_content, utm_term,
           referrer, ip_hash, user_agent, canonical_status, version
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 'new', 1)
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 'new', 1)
         RETURNING id, reference_code, created_at
       `;
 
@@ -201,14 +324,15 @@ export class LeadService {
         input.service_requested,
         customServiceDescription,
         encryptedNotes,
-        input.source || 'modal_appointment',
-        input.source_page || null,
-        input.utm_source || null,
-        input.utm_medium || null,
-        input.utm_campaign || null,
-        input.utm_content || null,
-        input.utm_term || null,
-        input.referrer || null,
+        attribution.source,
+        attribution.entry_point,
+        sanitizedSourcePage,
+        sanitizedUtmSource,
+        sanitizedUtmMedium,
+        sanitizedUtmCampaign,
+        sanitizedUtmContent,
+        sanitizedUtmTerm,
+        sanitizedReferrer,
         ipHash,
         userAgent || null
       ];
@@ -315,8 +439,10 @@ export class LeadService {
       phone: string;
       email: string | null;
       service_requested: ServiceOffering;
+      custom_service_description?: string | null;
       canonical_status: LeadStatus;
       source: LeadSource;
+      entry_point: EntryPoint;
       is_anonymized: boolean;
       assigned_to_user_id: string | null;
       version: number;
@@ -363,7 +489,7 @@ export class LeadService {
     const combinedQuery = `
       WITH data_rows AS (
         SELECT id, reference_code, full_name, phone, email, service_requested,
-               custom_service_description, canonical_status, source, is_anonymized,
+               custom_service_description, canonical_status, source, entry_point, is_anonymized,
                assigned_to_user_id, version, created_at, updated_at
         FROM leads
         ${whereClause}
@@ -389,6 +515,7 @@ export class LeadService {
       custom_service_description: string | null;
       canonical_status: LeadStatus | null;
       source: LeadSource | null;
+      entry_point: EntryPoint | null;
       is_anonymized: boolean | null;
       assigned_to_user_id: string | null;
       version: number | null;
@@ -420,6 +547,7 @@ export class LeadService {
       custom_service_description: row.custom_service_description || null,
       canonical_status: row.canonical_status!,
       source: row.source!,
+      entry_point: (row.entry_point as EntryPoint) || 'booking_modal',
       is_anonymized: row.is_anonymized!,
       assigned_to_user_id: row.assigned_to_user_id,
       version: row.version!,
@@ -461,7 +589,7 @@ export class LeadService {
     if (lead.clinical_notes_encrypted && !lead.is_anonymized) {
       try {
         clinicalNotes = decryptClinicalNotes(lead.clinical_notes_encrypted);
-      } catch (err) {
+      } catch {
         clinicalNotes = '[Clinical notes could not be decrypted with current key ring]';
       }
     }
@@ -494,6 +622,7 @@ export class LeadService {
       clinical_notes: clinicalNotes,
       canonical_status: lead.canonical_status,
       source: lead.source,
+      entry_point: (lead.entry_point as EntryPoint) || 'booking_modal',
       source_page: lead.source_page,
       utm_source: lead.utm_source,
       utm_medium: lead.utm_medium,
@@ -880,7 +1009,11 @@ export class LeadService {
    * Consolidated single-query KPI metrics for CRM Overview dashboard.
    * Executes exactly 1 SQL statement per API request.
    */
-  public static async getDashboardMetrics(): Promise<{
+  public static async getDashboardMetrics(options?: {
+    days?: number;
+    startDate?: string;
+    endDate?: string;
+  }): Promise<{
     pipeline: {
       new_count: number;
       contacted_count: number;
@@ -892,47 +1025,80 @@ export class LeadService {
       completed_count: number;
       total_active_leads: number;
     };
-    source_breakdown: Array<{ source: string; count: number }>;
+    source_breakdown: Array<{ source: string; count: number; percentage: number }>;
+    entry_point_breakdown: Array<{ entry_point: string; count: number; percentage: number }>;
     recent_trend: Array<{ date: string; count: number }>;
+    total_in_period: number;
   }> {
     const pool = getPool();
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const days = options?.days !== undefined ? options.days : undefined;
+    let startDate: Date | null = null;
+    let endDate: Date | null = options?.endDate ? new Date(options.endDate) : null;
+
+    if (options?.startDate) {
+      startDate = new Date(options.startDate);
+    } else if (days !== undefined && days > 0) {
+      startDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    }
+
+    const trendStartTs = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
     const sql = `
-      WITH kpi AS (
+      WITH date_bounds AS (
         SELECT
-          COUNT(CASE WHEN canonical_status = 'new' AND NOT is_anonymized THEN 1 END) AS new_count,
-          COUNT(CASE WHEN canonical_status = 'contacted' AND NOT is_anonymized THEN 1 END) AS contacted_count,
-          COUNT(CASE WHEN canonical_status = 'follow_up' AND NOT is_anonymized THEN 1 END) AS follow_up_count,
-          COUNT(CASE WHEN canonical_status = 'converted' AND NOT is_anonymized THEN 1 END) AS converted_count,
-          COUNT(CASE WHEN canonical_status = 'rejected' AND NOT is_anonymized THEN 1 END) AS rejected_count,
-          COUNT(CASE WHEN canonical_status = 'unreachable' AND NOT is_anonymized THEN 1 END) AS unreachable_count,
-          COUNT(CASE WHEN canonical_status = 'not_interested' AND NOT is_anonymized THEN 1 END) AS not_interested_count,
-          COUNT(CASE WHEN canonical_status = 'completed' AND NOT is_anonymized THEN 1 END) AS completed_count,
-          COUNT(CASE WHEN NOT is_anonymized THEN 1 END) AS total_count
-        FROM leads
+          $1::timestamptz AS start_ts,
+          $2::timestamptz AS end_ts,
+          $3::timestamptz AS trend_start_ts
+      ),
+      filtered_leads AS (
+        SELECT l.*
+        FROM leads l, date_bounds b
+        WHERE NOT l.is_anonymized
+          AND (b.start_ts IS NULL OR l.created_at >= b.start_ts)
+          AND (b.end_ts IS NULL OR l.created_at <= b.end_ts)
+      ),
+      kpi AS (
+        SELECT
+          COUNT(CASE WHEN canonical_status = 'new' THEN 1 END) AS new_count,
+          COUNT(CASE WHEN canonical_status = 'contacted' THEN 1 END) AS contacted_count,
+          COUNT(CASE WHEN canonical_status = 'follow_up' THEN 1 END) AS follow_up_count,
+          COUNT(CASE WHEN canonical_status = 'converted' THEN 1 END) AS converted_count,
+          COUNT(CASE WHEN canonical_status = 'rejected' THEN 1 END) AS rejected_count,
+          COUNT(CASE WHEN canonical_status = 'unreachable' THEN 1 END) AS unreachable_count,
+          COUNT(CASE WHEN canonical_status = 'not_interested' THEN 1 END) AS not_interested_count,
+          COUNT(CASE WHEN canonical_status = 'completed' THEN 1 END) AS completed_count,
+          COUNT(*) AS total_count
+        FROM filtered_leads
       ),
       sources AS (
         SELECT COALESCE(json_agg(s), '[]'::json) AS source_data FROM (
-          SELECT COALESCE(utm_source, source::text) AS source, COUNT(*)::text AS count
-          FROM leads
-          WHERE NOT is_anonymized
-          GROUP BY COALESCE(utm_source, source::text)
+          SELECT source, COUNT(*)::text AS count
+          FROM filtered_leads
+          GROUP BY source
           ORDER BY COUNT(*) DESC
-          LIMIT 8
         ) s
+      ),
+      entry_points AS (
+        SELECT COALESCE(json_agg(e), '[]'::json) AS entry_point_data FROM (
+          SELECT COALESCE(entry_point, 'booking_modal') AS entry_point, COUNT(*)::text AS count
+          FROM filtered_leads
+          GROUP BY COALESCE(entry_point, 'booking_modal')
+          ORDER BY COUNT(*) DESC
+        ) e
       ),
       trends AS (
         SELECT COALESCE(json_agg(t.created_at), '[]'::json) AS trend_data FROM (
-          SELECT created_at
-          FROM leads
-          WHERE created_at >= $1 AND NOT is_anonymized
-          ORDER BY created_at ASC
+          SELECT l.created_at
+          FROM leads l, date_bounds b
+          WHERE NOT l.is_anonymized
+            AND l.created_at >= b.trend_start_ts
+          ORDER BY l.created_at ASC
         ) t
       )
-      SELECT kpi.*, sources.source_data, trends.trend_data
+      SELECT kpi.*, sources.source_data, entry_points.entry_point_data, trends.trend_data
       FROM kpi
       LEFT JOIN sources ON true
+      LEFT JOIN entry_points ON true
       LEFT JOIN trends ON true
     `;
 
@@ -947,8 +1113,9 @@ export class LeadService {
       completed_count: string | number;
       total_count: string | number;
       source_data: Array<{ source: string; count: string | number }> | null;
+      entry_point_data: Array<{ entry_point: string; count: string | number }> | null;
       trend_data: Array<string | Date> | null;
-    }>(sql, [sevenDaysAgo]);
+    }>(sql, [startDate, endDate, trendStartTs]);
 
     const row = result.rows[0] || {
       new_count: 0,
@@ -961,11 +1128,34 @@ export class LeadService {
       completed_count: 0,
       total_count: 0,
       source_data: [],
+      entry_point_data: [],
       trend_data: []
     };
 
+    const totalInPeriod = parseInt(String(row.total_count || '0'), 10);
     const sourceData = Array.isArray(row.source_data) ? row.source_data : [];
+    const entryPointData = Array.isArray(row.entry_point_data) ? row.entry_point_data : [];
     const trendData = Array.isArray(row.trend_data) ? row.trend_data : [];
+
+    const sourceBreakdown = sourceData.map((r) => {
+      const count = parseInt(String(r.count), 10);
+      const percentage = totalInPeriod > 0 ? Math.round((count / totalInPeriod) * 100) : 0;
+      return {
+        source: r.source,
+        count,
+        percentage
+      };
+    });
+
+    const entryPointBreakdown = entryPointData.map((r) => {
+      const count = parseInt(String(r.count), 10);
+      const percentage = totalInPeriod > 0 ? Math.round((count / totalInPeriod) * 100) : 0;
+      return {
+        entry_point: r.entry_point,
+        count,
+        percentage
+      };
+    });
 
     const dailyTrendMap: Record<string, number> = {};
     for (const dStr of trendData) {
@@ -988,13 +1178,12 @@ export class LeadService {
         unreachable_count: parseInt(String(row.unreachable_count || '0'), 10),
         not_interested_count: parseInt(String(row.not_interested_count || '0'), 10),
         completed_count: parseInt(String(row.completed_count || '0'), 10),
-        total_active_leads: parseInt(String(row.total_count || '0'), 10)
+        total_active_leads: totalInPeriod
       },
-      source_breakdown: sourceData.map(r => ({
-        source: r.source,
-        count: parseInt(String(r.count), 10)
-      })),
-      recent_trend: recentTrend
+      source_breakdown: sourceBreakdown,
+      entry_point_breakdown: entryPointBreakdown,
+      recent_trend: recentTrend,
+      total_in_period: totalInPeriod
     };
   }
 
