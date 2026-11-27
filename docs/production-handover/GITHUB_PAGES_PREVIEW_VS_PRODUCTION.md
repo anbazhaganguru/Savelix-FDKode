@@ -12,27 +12,25 @@ This document clarifies the architecture, capabilities, and boundaries between t
 | **Backend API** | **Not connected** (No server running) | **Live Node.js Express API** (`services/api`) |
 | **Database** | **Not connected** (No PostgreSQL instance) | **Dedicated PostgreSQL 15+ Database** (`savelix_crm`) |
 | **Trigger Mechanism** | `npm run build:preview` or Actions workflow when `VITE_API_BASE_URL` is unset | Standard `npm run build` with explicit HTTPS `VITE_API_BASE_URL` |
-| **Staff Authentication** | **Disabled**; Read-only static demo access with persistent warning | **Active**; Argon2id hashing, HttpOnly session cookies, CSRF tokens |
-| **Lead Ingestion** | **Disabled**; Informational preview banner on enquiry submission | **Active**; Ingested to `leads` table, transactional, rate-limited |
-| **Purpose** | Visual & stakeholder UI/UX review before server handover | Real clinical operations and patient intake |
+| **Staff Authentication** | **Phase 5 Clean Removal**: Mock auth and demo login buttons are permanently removed; CRM login requires real API | **Active**; Argon2id hashing, HttpOnly session cookies, CSRF tokens |
+| **Lead Ingestion** | **Disabled**; Informational notice on enquiry submission when API is unreachable | **Active**; Ingested to `leads` table, transactional, rate-limited |
+| **Purpose** | Public website preview & layout verification | Real clinical operations and patient intake |
 
 ---
 
-## 2. GitHub Pages Preview Mode Details
+## 2. GitHub Pages Preview Mode Details (Post-Phase 5 Removal)
 
 ### Why Preview Mode Exists
-The company server team manages internal server infrastructure and has not yet finalized the public domain/DNS endpoint for the production API (e.g., `https://api.savelixclinic.com/api/v1`). To allow stakeholders, clinicians, and designers to inspect the frontend implementation, verify layout responsiveness, review animations, and validate user journeys, the project supports a dedicated **Preview Mode**.
+The company server team manages internal server infrastructure and has not yet finalized the public domain/DNS endpoint for the production API (e.g., `https://api.savelixclinic.com/api/v1`). To allow stakeholders, clinicians, and designers to inspect the public clinic website, verify layout responsiveness, review animations, and validate user journeys, the project supports a dedicated preview build.
 
-### Preview Mode Behavior
+### Preview Mode Behavior Post-Phase 5
 1. **No Fake Backend or Invented Domains**: The application does not invent a fictional domain or attempt to connect to localhost loopbacks in production.
-2. **Explicit Banners & Warnings**:
-   - **Login Page (`/crm/login`)**: Displays an amber alert notifying visitors that live clinical authentication is disabled on GitHub Pages.
-   - **CRM Shell (`AppShell`)**: Renders a persistent header banner:
-     > `GitHub Pages Static Preview Mode: Live PostgreSQL backend and staff authentication are not connected. Displaying static UI demonstration.`
-   - **Dashboard & Leads Pages**: Displays empty states with informational text explaining that live metrics require a connected backend.
-   - **Public Enquiries (`AppointmentModal` / `Contact`)**: Submitting an enquiry returns a structured preview notice:
-     > `GitHub Pages Preview Mode: Backend API is not connected. Consultation enquiry submissions are disabled in static preview mode.`
-3. **Exploration Demo Session**: Allows reviewers to inspect the full CRM navigation and UI components by clicking `Explore CRM UI (Static Demo)` without pretending real credentials or database state exist.
+2. **Demo CRM Removal**:
+   - In accordance with Phase 5 requirements, the temporary preview demo CRM login button (*"Explore CRM UI (Static Demo)"*) and mock guest authentication have been **permanently excised** from the frontend codebase.
+   - The CRM login route (`/crm/login`) now exclusively renders the real administrative login interface. Attempting login without a live backend correctly and honestly reports that the authentication service is unreachable.
+   - The top preview demo header banner (`GitHub Pages Static Preview Mode: ...`) has been removed.
+3. **Public Enquiries (`AppointmentModal` / `Contact`)**: Submitting an enquiry returns a structured notice if the backend API is not connected.
+For comprehensive lifecycle and build isolation rules, see [`DEMO_MODE_LIFECYCLE.md`](./DEMO_MODE_LIFECYCLE.md).
 
 ---
 

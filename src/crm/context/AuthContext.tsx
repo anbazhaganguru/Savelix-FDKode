@@ -14,7 +14,6 @@ interface AuthContextType {
   error: string | null;
   clearError: () => void;
   login: (email: string, password: string) => Promise<AuthUser>;
-  enterPreviewDemo: () => void;
   requestChangePasswordOtp: () => Promise<OtpChallengeResponse['data']>;
   changePassword: (payload: {
     current_password: string;
@@ -46,29 +45,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setError(null);
   }, []);
 
-  const enterPreviewDemo = useCallback(() => {
-    const isPreview = typeof import.meta !== 'undefined' && import.meta.env?.VITE_PREVIEW_MODE === 'true';
-    if (!isPreview) {
-      return; // Strict guard: demo session can never activate in production builds
-    }
-    setUser({
-      id: 'preview-guest',
-      email: 'preview@savelixclinic.invalid',
-      full_name: 'Preview Reviewer',
-      role: 'super_admin' as const,
-      status: 'active' as const,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    });
-    setError(null);
-  }, []);
-
   const refreshUser = useCallback(async () => {
-    const isPreview = typeof import.meta !== 'undefined' && import.meta.env?.VITE_PREVIEW_MODE === 'true';
-    if (isPreview) {
-      setIsLoading(false);
-      return;
-    }
     try {
       const data = await authService.getMe();
       setUser(data.user);
@@ -87,12 +64,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Normal Login (Single Step, Credentials Only)
   const login = async (email: string, password: string): Promise<AuthUser> => {
     setError(null);
-    const isPreview = typeof import.meta !== 'undefined' && import.meta.env?.VITE_PREVIEW_MODE === 'true';
-    if (isPreview) {
-      const msg = 'Static Preview Mode: Staff authentication is disabled because no backend API server is connected.';
-      setError(msg);
-      throw new ApiError(0, msg, 'PREVIEW_MODE');
-    }
     try {
       const res = await authService.login(email, password);
       setUser(res.user);
@@ -230,7 +201,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         resendForgotPasswordOtp,
         resetPasswordWithOtp,
         recoveryLogin,
-        enterPreviewDemo,
         logout,
         refreshUser
       }}

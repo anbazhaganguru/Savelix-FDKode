@@ -126,12 +126,7 @@ export async function apiClient<T>(
     if (err instanceof ApiError) {
       throw err;
     }
-    const isPreview =
-      (typeof import.meta !== 'undefined' && import.meta.env?.VITE_PREVIEW_MODE === 'true') ||
-      (typeof process !== 'undefined' && process.env?.VITE_PREVIEW_MODE === 'true');
-    const message = isPreview
-      ? 'Static Preview Mode: Backend API server is not connected. Database operations are disabled.'
-      : err instanceof Error ? err.message : 'Network error or service unreachable';
+    const message = err instanceof Error ? err.message : 'Network error or service unreachable';
     throw new ApiError(0, message, 'NETWORK_ERROR');
   }
 }

@@ -18,10 +18,10 @@ The engineering team confirms that the following production assets have been pre
 | **Database Migration Engine & SQL** | Verified Locally on Dev DB (Production server execution pending) | `backend/api/src/db/migrations/` |
 | **Admin Seed Script** | Verified Locally | `backend/api/scripts/create_admin.ts` |
 | **Automated Verification Suites** | Partially Verified (298 API tests passed, 20 skipped pending isolated DB; 30 lead tests, 25 attribution tests) | `tests/` & `backend/api/tests/` |
-| **Lead Data Preservation & Metadata Backfill** | Verified (All 24 leads present, none deleted; metadata backfilled by Migration 003) | `database/migrations/003*` |
+| **Lead Data State & Fresh DB Invariant** | Verified Clean (All 24 test leads purged in atomic transaction; local DB contains strictly 0 leads; migrations 001-003 establish 0 records on fresh DB) | `database/migrations/` & `backups/` |
 | **Backup & Restore Scripts** | Execution Unverified (Pending isolated physical restore test) | `database/scripts/` |
 | **Linter Compliance (Zero Warnings)** | Verified | `npx oxlint .` (0 errors, 0 warnings) |
-| **Production Handover Documentation Suite** | Verified | `docs/production-handover/` (13 documents) |
+| **Production Handover Documentation Suite** | Verified | `docs/production-handover/` (14 documents) |
 
 ### Documentation Suite Inventory:
 1. [PRODUCTION_HANDOVER.md](file:///D:/SAVELIX%20SYSTEM%202.0/Savelix-FDKode/docs/production-handover/PRODUCTION_HANDOVER.md) — Master architectural handover guide and ownership matrix
@@ -37,6 +37,7 @@ The engineering team confirms that the following production assets have been pre
 11. [TEST_VERIFICATION_REPORT.md](file:///D:/SAVELIX%20SYSTEM%202.0/Savelix-FDKode/docs/production-handover/TEST_VERIFICATION_REPORT.md) — Evidence of 298 passing tests (20 pending isolated DB), 30 lead tests, and clean builds
 12. [HANDOVER_CHECKLIST.md](file:///D:/SAVELIX%20SYSTEM%202.0/Savelix-FDKode/docs/production-handover/HANDOVER_CHECKLIST.md) — This dual sign-off checklist and infrastructure prerequisites
 13. [GITHUB_PAGES_PREVIEW_VS_PRODUCTION.md](file:///D:/SAVELIX%20SYSTEM%202.0/Savelix-FDKode/docs/production-handover/GITHUB_PAGES_PREVIEW_VS_PRODUCTION.md) — Architectural boundary between static preview and production deployment
+14. [DEMO_MODE_LIFECYCLE.md](file:///D:/SAVELIX%20SYSTEM%202.0/Savelix-FDKode/docs/production-handover/DEMO_MODE_LIFECYCLE.md) — Demo mode lifecycle across phases, build configurations, and Phase 4/5 production isolation
 
 ---
 
@@ -92,7 +93,7 @@ Prior to public traffic routing, both teams execute the following smoke tests:
 ## Part D: Dual Production Handover Sign-Off
 
 ### Software Engineering Team Sign-Off
-I hereby certify that the SAVELIX SYSTEM 2.0 application source code, database migration scripts, security primitives, build pipelines, and documentation deliverables have been prepared and validated locally against developer PostgreSQL 17.
+I hereby certify that the SAVELIX SYSTEM 2.0 application source code, database migration scripts, security primitives, build pipelines, and documentation deliverables have been prepared and validated locally against developer PostgreSQL 17. Furthermore, the local development database has been safely purged of all 24 synthetic test leads in a verified atomic transaction (pre-cleanup backup archived safely outside version control), leaving strictly 0 leads in the local database. The company production deployment protocol mandates schema-only migration (`npm run db:migrate`) followed by secure admin creation (`create_admin.ts`), strictly prohibiting the import of development test data into production.
 
 Live deployment, live authentication against production users, external service connectivity (live SMTP, production Turnstile, live OAuth), company server OS compatibility, the 20 skipped isolated API tests, and physical database restore drills remain pending execution by the company infrastructure team on their production server environments.
 

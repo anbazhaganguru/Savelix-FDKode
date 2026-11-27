@@ -16,18 +16,18 @@ export default function FounderProfile() {
   const pillars = [
     {
       icon: ShieldCheck,
-      title: 'Safe Space to Heal',
-      desc: 'Creating an atmosphere of privacy, trust, and unconditional clinical empathy in Ambattur.',
+      title: 'A Supportive Environment',
+      desc: 'Encouraging privacy, trust, and compassionate care for individuals and families at the Ambattur centre.',
     },
     {
       icon: Megaphone,
-      title: 'Public Mental Health Advocacy',
-      desc: 'Active community awareness and stigma reduction through the Manasu Mukkiyam initiative.',
+      title: 'Community Mental Health Awareness',
+      desc: 'Supporting open conversations about mental health and reducing stigma through the Manasu Mukkiyam initiative.',
     },
     {
       icon: HeartHandshake,
-      title: 'Integrated Care Vision',
-      desc: 'Uniting psychiatry, counselling, and rehabilitation for comprehensive whole-person recovery.',
+      title: 'An Integrated Approach to Care',
+      desc: 'Bringing psychiatry, psychological counselling, and rehabilitation together to support individual needs and recovery.',
     },
   ];
 
@@ -65,19 +65,19 @@ export default function FounderProfile() {
 
             {/* Lead Principle Quote */}
             <blockquote className="text-lg sm:text-xl font-serif italic text-savelix-plum/90 leading-relaxed border-l-2 border-savelix-purple pl-4 py-1">
-              &ldquo;Mental health is the foundation of human dignity, emotional resilience, and everyday well-being. Every individual deserves a safe, compassionate space to heal.&rdquo;
+              &ldquo;Mental health is an important part of overall well-being. Everyone deserves a safe, compassionate environment where they can receive support and work towards recovery.&rdquo;
             </blockquote>
 
             {/* Factual, Verified Biographical Narrative */}
             <div className="space-y-4 text-base sm:text-lg text-savelix-plum/85 leading-relaxed">
               <p>
-                As the Founder of SAVELIX Psychiatric Clinic and Rehabilitation Centre in Ambattur, Chennai, <strong className="font-semibold text-savelix-plum">Jayalakshmi</strong> established the centre with a steadfast commitment: to provide an accessible, compassionate, and confidential clinical environment where individuals and families can navigate mental health challenges with dignity and hope.
+                Jayalakshmi is the founder of SAVELIX Psychiatric Clinic and Rehabilitation Centre in Ambattur, Chennai. She established the centre with the aim of making mental health support more accessible, while providing individuals and families with a confidential and understanding environment to seek care.
               </p>
               <p>
-                Beyond clinic walls, she spearheads public mental health awareness through her community initiative, <strong className="font-semibold text-savelix-plum">Manasu Mukkiyam</strong> (&ldquo;Mind Matters&rdquo;). Through educational content and advocacy, she actively works to normalize conversations surrounding emotional well-being, stress management, and psychological support—encouraging individuals to seek timely care without fear or hesitation.
+                Her interest in community mental health awareness also extends beyond the clinical setting through <strong className="font-semibold text-savelix-plum">Manasu Mukkiyam</strong> (&ldquo;Mind Matters&rdquo;), a community initiative that encourages open conversations about emotional well-being, stress management, and psychological support. Through awareness and educational activities, the initiative aims to help reduce stigma and encourage people to seek support when needed.
               </p>
               <p>
-                Her leadership at Savelix brings psychiatric care, psychological counselling, and structured rehabilitation into a unified care model, ensuring that every person is supported with personalized treatment, family guidance, and continuous recovery support.
+                At SAVELIX, her vision is reflected in an integrated approach to care that brings together psychiatric services, psychological counselling, and structured rehabilitation. The focus is on understanding each individual&apos;s needs and providing appropriate support throughout their recovery journey, including guidance for families.
               </p>
             </div>
 

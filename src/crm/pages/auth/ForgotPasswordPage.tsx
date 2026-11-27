@@ -181,23 +181,23 @@ export const ForgotPasswordPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-gradient-to-b from-[#FAF8FC] via-[#F4F1F8] to-[#ECE7F2] flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 antialiased selection:bg-savelix-purple/20 selection:text-savelix-plum">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <div className="flex justify-center">
-          <div className="w-14 h-14 rounded-2xl bg-savelix-plum text-white flex items-center justify-center font-bold text-2xl shadow-lg ring-4 ring-savelix-lavender">
+          <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-savelix-plum via-[#3F3666] to-savelix-purple-hover text-white flex items-center justify-center font-extrabold text-3xl shadow-[0_8px_24px_rgba(48,43,80,0.22)] ring-4 ring-white/80">
             S
           </div>
         </div>
-        <h2 className="mt-4 text-center text-2xl font-extrabold text-savelix-plum tracking-tight">
+        <h2 className="mt-4 text-center text-2xl sm:text-3xl font-extrabold text-savelix-plum tracking-tight">
           SAVELIX CRM PLATFORM
         </h2>
-        <p className="mt-1 text-center text-xs font-semibold text-savelix-purple uppercase tracking-wider">
+        <p className="mt-1 text-center text-xs font-bold text-savelix-purple uppercase tracking-wider">
           Account Password Recovery
         </p>
       </div>
 
       <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-white py-8 px-6 shadow-xl rounded-2xl sm:px-10 border border-slate-200">
+        <div className="bg-white/85 backdrop-blur-xl py-8 px-6 shadow-[0_16px_40px_-10px_rgba(48,43,80,0.08)] rounded-3xl sm:px-10 border border-white/80 ring-1 ring-slate-900/5">
           {/* Error Banner */}
           {(error || validationError) && (
             <div className="mb-6">

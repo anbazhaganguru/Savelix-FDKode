@@ -4,27 +4,70 @@ import type { UserRole, LeadStatus } from '../../types/index.js';
 export interface BadgeProps {
   children: React.ReactNode;
   variant?: 'primary' | 'secondary' | 'neutral' | 'success' | 'warning' | 'danger' | 'info';
-  size?: 'sm' | 'md';
+  size?: 'xs' | 'sm' | 'md';
+  dot?: boolean;
+  pulse?: boolean;
+  className?: string;
 }
 
-export const Badge: React.FC<BadgeProps> = ({ children, variant = 'neutral', size = 'sm' }) => {
+export const Badge: React.FC<BadgeProps> = ({
+  children,
+  variant = 'neutral',
+  size = 'sm',
+  dot = false,
+  pulse = false,
+  className = ''
+}) => {
   const sizeStyles = {
-    sm: 'px-2 py-0.5 text-xs',
-    md: 'px-2.5 py-1 text-xs font-medium'
+    xs: 'px-1.5 py-0.5 text-[10px] gap-1',
+    sm: 'px-2.5 py-0.5 text-xs gap-1.5',
+    md: 'px-3 py-1 text-xs font-semibold gap-1.5'
   };
 
   const variantStyles = {
-    primary: 'bg-savelix-lavender text-savelix-plum border border-savelix-purple/30',
-    secondary: 'bg-purple-50 text-savelix-purple border border-purple-200',
-    neutral: 'bg-slate-100 text-slate-700 border border-slate-200',
-    success: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
-    warning: 'bg-amber-50 text-amber-800 border border-amber-200',
-    danger: 'bg-rose-50 text-rose-700 border border-rose-200',
-    info: 'bg-blue-50 text-blue-700 border border-blue-200'
+    primary: {
+      wrap: 'bg-savelix-lavender/70 text-savelix-plum border border-savelix-purple/30',
+      dot: 'bg-savelix-purple'
+    },
+    secondary: {
+      wrap: 'bg-purple-50 text-savelix-purple border border-purple-200/80',
+      dot: 'bg-savelix-purple-light'
+    },
+    neutral: {
+      wrap: 'bg-slate-100 text-slate-700 border border-slate-200/80',
+      dot: 'bg-slate-400'
+    },
+    success: {
+      wrap: 'bg-emerald-50 text-emerald-800 border border-emerald-200',
+      dot: 'bg-emerald-500'
+    },
+    warning: {
+      wrap: 'bg-amber-50 text-amber-900 border border-amber-200',
+      dot: 'bg-amber-500'
+    },
+    danger: {
+      wrap: 'bg-rose-50 text-rose-800 border border-rose-200',
+      dot: 'bg-rose-500'
+    },
+    info: {
+      wrap: 'bg-sky-50 text-sky-800 border border-sky-200',
+      dot: 'bg-sky-500'
+    }
   };
 
+  const style = variantStyles[variant] || variantStyles.neutral;
+
   return (
-    <span className={`inline-flex items-center font-medium rounded-full ${sizeStyles[size]} ${variantStyles[variant]}`}>
+    <span
+      className={`inline-flex items-center font-medium rounded-full transition-colors whitespace-nowrap ${sizeStyles[size]} ${style.wrap} ${className}`}
+    >
+      {dot && (
+        <span
+          className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${style.dot} ${
+            pulse ? 'animate-pulse' : ''
+          }`}
+        />
+      )}
       {children}
     </span>
   );
@@ -38,12 +81,22 @@ export const RoleBadge: React.FC<{ role: UserRole }> = ({ role }) => {
   };
 
   const config = roleConfig[role] || { label: role, variant: 'neutral' };
-  return <Badge variant={config.variant}>{config.label}</Badge>;
+  return (
+    <Badge variant={config.variant} size="xs" dot>
+      {config.label}
+    </Badge>
+  );
 };
 
-export const LeadStatusBadge: React.FC<{ status: LeadStatus }> = ({ status }) => {
-  const statusConfig: Record<LeadStatus, { label: string; variant: BadgeProps['variant'] }> = {
-    new: { label: 'New Lead', variant: 'primary' },
+export const LeadStatusBadge: React.FC<{ status: LeadStatus; size?: 'xs' | 'sm' | 'md' }> = ({
+  status,
+  size = 'sm'
+}) => {
+  const statusConfig: Record<
+    LeadStatus,
+    { label: string; variant: BadgeProps['variant']; pulse?: boolean }
+  > = {
+    new: { label: 'New Lead', variant: 'primary', pulse: true },
     contacted: { label: 'Contacted', variant: 'info' },
     follow_up: { label: 'Follow Up', variant: 'warning' },
     converted: { label: 'Converted', variant: 'success' },
@@ -54,6 +107,9 @@ export const LeadStatusBadge: React.FC<{ status: LeadStatus }> = ({ status }) =>
   };
 
   const config = statusConfig[status] || { label: status, variant: 'neutral' };
-  return <Badge variant={config.variant}>{config.label}</Badge>;
+  return (
+    <Badge variant={config.variant} size={size} dot pulse={config.pulse}>
+      {config.label}
+    </Badge>
+  );
 };
-

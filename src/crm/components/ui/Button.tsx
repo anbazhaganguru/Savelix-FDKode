@@ -1,7 +1,7 @@
 import React from 'react';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
+  variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'subtle';
   size?: 'sm' | 'md' | 'lg';
   isLoading?: boolean;
   leftIcon?: React.ReactNode;
@@ -19,20 +19,28 @@ export const Button: React.FC<ButtonProps> = ({
   className = '',
   ...props
 }) => {
-  const baseStyles = 'inline-flex items-center justify-center font-medium rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-savelix-purple focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed select-none touch-target';
+  const baseStyles =
+    'inline-flex items-center justify-center font-semibold rounded-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-savelix-purple/30 focus-visible:ring-offset-2 disabled:opacity-40 disabled:cursor-not-allowed select-none touch-target';
 
   const sizeStyles = {
-    sm: 'px-3 py-1.5 text-xs min-h-[38px]',
-    md: 'px-4 py-2 text-sm min-h-[44px]',
-    lg: 'px-6 py-3 text-base min-h-[48px]'
+    sm: 'px-3 py-1.5 text-xs min-h-[38px] gap-1.5',
+    md: 'px-4 py-2 text-sm min-h-[42px] gap-2',
+    lg: 'px-6 py-2.5 text-base min-h-[48px] gap-2.5'
   };
 
   const variantStyles = {
-    primary: 'bg-savelix-plum text-white hover:bg-savelix-plum-hover active:bg-savelix-plum-dark shadow-sm',
-    secondary: 'bg-savelix-purple text-white hover:bg-savelix-purple-hover active:bg-savelix-plum shadow-sm',
-    outline: 'border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 active:bg-slate-100',
-    ghost: 'text-slate-700 hover:bg-savelix-lavender hover:text-savelix-plum active:bg-slate-200',
-    danger: 'bg-rose-600 text-white hover:bg-rose-700 active:bg-rose-800 shadow-sm'
+    primary:
+      'bg-gradient-to-b from-[#38325C] to-[#2B2648] hover:from-[#40396B] hover:to-[#2F294E] text-white shadow-[0_1px_3px_rgba(0,0,0,0.12),inset_0_1px_1px_rgba(255,255,255,0.2)] active:scale-[0.985] border border-[#231F3A]/70',
+    secondary:
+      'bg-gradient-to-b from-[#8E72B7] to-[#765A9F] hover:from-[#987EC1] hover:to-[#7E62A8] text-white shadow-[0_1px_3px_rgba(0,0,0,0.1),inset_0_1px_1px_rgba(255,255,255,0.22)] active:scale-[0.985] border border-[#684E8F]/60',
+    outline:
+      'border border-slate-200/90 text-slate-700 bg-white/90 hover:bg-white hover:border-slate-300 active:bg-slate-100 shadow-[0_1px_2px_rgba(0,0,0,0.03),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-xs',
+    ghost:
+      'text-slate-600 hover:text-savelix-plum hover:bg-savelix-lavender/40 active:bg-savelix-lavender/60',
+    danger:
+      'bg-gradient-to-b from-rose-600 to-rose-700 text-white hover:from-rose-500 hover:to-rose-600 active:scale-[0.985] shadow-[0_1px_2px_rgba(0,0,0,0.1),inset_0_1px_1px_rgba(255,255,255,0.2)] border border-rose-800/40',
+    subtle:
+      'bg-savelix-lavender/50 text-savelix-plum hover:bg-savelix-lavender active:scale-[0.985] border border-savelix-purple/20 shadow-2xs'
   };
 
   return (
@@ -68,12 +76,11 @@ export const Button: React.FC<ButtonProps> = ({
         </>
       ) : (
         <>
-          {leftIcon && <span className="mr-2 inline-flex items-center">{leftIcon}</span>}
+          {leftIcon && <span className="inline-flex items-center flex-shrink-0">{leftIcon}</span>}
           {children}
-          {rightIcon && <span className="ml-2 inline-flex items-center">{rightIcon}</span>}
+          {rightIcon && <span className="inline-flex items-center flex-shrink-0">{rightIcon}</span>}
         </>
       )}
     </button>
   );
 };
-

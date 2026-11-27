@@ -40,18 +40,21 @@ export default function FounderPortrait() {
         }}
       >
         {/* Inner Photo Mask with Exact Natural Aspect Ratio */}
-        <div className="relative rounded-[22px] sm:rounded-[30px] 3xl:rounded-[38px] overflow-hidden bg-savelix-lavender aspect-[1122/1402] w-full">
-          <img
-            src={`${import.meta.env.BASE_URL}assets/images/founder/founder.png`}
-            alt="Jayalakshmi, Founder of SAVELIX Psychiatric Clinic and Rehabilitation Centre"
-            className="w-full h-full object-contain object-top transition-transform duration-700 ease-out"
-            style={{
-              transform: isHovered ? 'scale(1.02)' : 'scale(1)',
-            }}
-            loading="lazy"
-            width={1122}
-            height={1402}
-          />
+        <div className="relative rounded-[22px] sm:rounded-[30px] 3xl:rounded-[38px] overflow-hidden bg-savelix-lavender aspect-[819/1024] w-full">
+          <picture>
+            <source srcSet={`${import.meta.env.BASE_URL}assets/images/founder/founder.jpg`} type="image/jpeg" />
+            <img
+              src={`${import.meta.env.BASE_URL}assets/images/founder/founder.png`}
+              alt="Jayalakshmi, Founder of SAVELIX Psychiatric Clinic and Rehabilitation Centre"
+              className="w-full h-full object-cover object-top transition-transform duration-700 ease-out"
+              style={{
+                transform: isHovered ? 'scale(1.02)' : 'scale(1)',
+              }}
+              loading="lazy"
+              width={819}
+              height={1024}
+            />
+          </picture>
         </div>
       </div>
 

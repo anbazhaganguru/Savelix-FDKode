@@ -233,11 +233,13 @@ export const SettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 sm:space-y-8 animate-fadeIn">
       {/* Header */}
       <div>
-        <h2 className="text-xl font-bold text-slate-900">Admin & System Settings</h2>
-        <p className="text-xs text-slate-500 mt-1">
+        <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+          Admin & System Settings
+        </h2>
+        <p className="text-xs sm:text-sm text-slate-500 mt-1">
           Authorized personnel profile, access controls, active device sessions, and platform security audit logs.
         </p>
       </div>
@@ -246,9 +248,9 @@ export const SettingsPage: React.FC = () => {
         {/* User Profile & Password Column */}
         <div className="lg:col-span-1 space-y-6">
           {/* User Profile Card */}
-          <Card>
-            <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
-              <div className="w-12 h-12 rounded-2xl bg-savelix-plum text-white flex items-center justify-center font-bold text-lg shadow-sm">
+          <Card variant="elevated" className="border-slate-200/90">
+            <div className="flex items-center gap-3.5 pb-4 border-b border-slate-100">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-savelix-plum to-savelix-purple-hover text-white flex items-center justify-center font-bold text-xl shadow-xs ring-2 ring-savelix-lavender">
                 {user?.full_name?.charAt(0) || 'U'}
               </div>
               <div>
@@ -262,20 +264,22 @@ export const SettingsPage: React.FC = () => {
             <div className="mt-4 space-y-3.5 text-xs">
               <div>
                 <span className="text-slate-400 block font-medium">Email Address</span>
-                <span className="font-semibold text-slate-800">{user?.email}</span>
+                <span className="font-bold text-slate-800 text-sm">{user?.email}</span>
               </div>
               <div>
                 <span className="text-slate-400 block font-medium">Registered Management Phone</span>
-                <span className="font-mono text-slate-800">{user?.phone_e164 || '••••••3210'}</span>
+                <span className="font-mono font-semibold text-slate-800">{user?.phone_e164 || '••••••3210'}</span>
               </div>
               <div>
                 <span className="text-slate-400 block font-medium">User Identifier (UUID)</span>
-                <span className="font-mono text-slate-600 break-all">{user?.id}</span>
+                <span className="font-mono text-slate-500 text-[11px] break-all bg-slate-50 p-2 rounded-lg border border-slate-100 block mt-1">
+                  {user?.id}
+                </span>
               </div>
             </div>
 
             <div className="mt-6 pt-4 border-t border-slate-100">
-              <div className="flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 p-2.5 rounded-lg border border-emerald-200">
+              <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50/90 p-3 rounded-xl border border-emerald-200 shadow-2xs font-medium">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
                 <span>Session Verified via HttpOnly Cookie</span>
               </div>
@@ -283,13 +287,18 @@ export const SettingsPage: React.FC = () => {
           </Card>
 
           {/* Change Password Card */}
-          <Card>
-            <div className="flex items-center gap-2 pb-3 border-b border-slate-100">
-              <KeyRound className="w-4 h-4 text-savelix-purple" />
-              <h3 className="text-sm font-bold text-slate-900">Change Password</h3>
+          <Card variant="elevated" className="border-slate-200/90">
+            <div className="flex items-center gap-2.5 pb-3.5 border-b border-slate-100">
+              <div className="w-8 h-8 rounded-xl bg-savelix-lavender text-savelix-purple flex items-center justify-center">
+                <KeyRound className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Change Password</h3>
+                <p className="text-[11px] text-slate-400">2FA OTP Protected</p>
+              </div>
             </div>
 
-            <p className="text-xs text-slate-600 mt-2.5 leading-relaxed">
+            <p className="text-xs text-slate-600 mt-3 leading-relaxed">
               Updating your password requires current password verification and mandatory email OTP confirmation.
             </p>
 
@@ -314,7 +323,7 @@ export const SettingsPage: React.FC = () => {
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="w-full text-xs"
+                  className="w-full text-xs font-bold"
                   onClick={handleRequestOtp}
                   isLoading={isSubmitting}
                   rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
@@ -324,9 +333,9 @@ export const SettingsPage: React.FC = () => {
               </div>
             ) : (
               <form onSubmit={handleSubmitChange} className="mt-4 space-y-3.5">
-                <div className="bg-savelix-lilac/70 rounded-lg p-2.5 text-[11px] text-savelix-plum border border-savelix-lavender">
+                <div className="bg-savelix-lilac/80 rounded-xl p-3 text-[11px] text-savelix-plum border border-savelix-border/70 shadow-2xs">
                   OTP dispatched to registered email address{' '}
-                  <strong className="font-semibold text-slate-900">{emailHint || user?.email || 'on file'}</strong>.
+                  <strong className="font-bold text-slate-900">{emailHint || user?.email || 'on file'}</strong>.
                 </div>
 
                 <Input
@@ -380,7 +389,7 @@ export const SettingsPage: React.FC = () => {
                     type="submit"
                     variant="primary"
                     size="sm"
-                    className="flex-1 text-xs"
+                    className="flex-1 text-xs font-bold"
                     isLoading={isSubmitting}
                     disabled={otp.length !== 6 || !currentPassword || !newPassword || !confirmPassword}
                   >
@@ -404,13 +413,15 @@ export const SettingsPage: React.FC = () => {
         {/* Sessions & Audit History Column */}
         <div className="lg:col-span-2 space-y-6">
           {/* Active Sessions Management Card */}
-          <Card>
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <Laptop className="w-5 h-5 text-savelix-purple" />
+          <Card variant="elevated" className="border-slate-200/90">
+            <div className="flex items-center justify-between pb-3.5 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-savelix-lavender text-savelix-purple flex items-center justify-center">
+                  <Laptop className="w-4 h-4" />
+                </div>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Active Device Sessions</h3>
-                  <p className="text-xs text-slate-500">Live authenticated sessions connected to your account</p>
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">Active Device Sessions</h3>
+                  <p className="text-xs text-slate-500">Live authenticated browser sessions connected to your account</p>
                 </div>
               </div>
               <Button
@@ -418,15 +429,15 @@ export const SettingsPage: React.FC = () => {
                 size="sm"
                 onClick={loadSessions}
                 isLoading={isSessionsLoading}
-                leftIcon={<RefreshCw className="w-3 h-3" />}
-                className="text-xs"
+                leftIcon={<RefreshCw className={`w-3 h-3 ${isSessionsLoading ? 'animate-spin' : ''}`} />}
+                className="text-xs font-semibold rounded-xl"
               >
                 Refresh
               </Button>
             </div>
 
             {sessionActionMsg && (
-              <div className="mt-3 p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-xs">
+              <div className="mt-3 p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-medium shadow-2xs">
                 {sessionActionMsg}
               </div>
             )}
@@ -434,14 +445,14 @@ export const SettingsPage: React.FC = () => {
             <div className="mt-3 divide-y divide-slate-100">
               {sessions.length > 0 ? (
                 sessions.map((sess) => (
-                  <div key={sess.id} className="py-3 flex items-center justify-between gap-3 text-xs">
-                    <div className="space-y-0.5">
+                  <div key={sess.id} className="py-3.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="font-semibold text-slate-800">
+                        <span className="font-bold text-slate-800">
                           {formatUserAgent(sess.user_agent)}
                         </span>
                         {sess.is_current && (
-                          <Badge variant="success">Current Device</Badge>
+                          <Badge variant="success" size="xs" dot>Current Device</Badge>
                         )}
                       </div>
                       <div className="text-slate-400 font-mono text-[11px] flex items-center gap-2">
@@ -456,7 +467,7 @@ export const SettingsPage: React.FC = () => {
                         variant="ghost"
                         size="sm"
                         onClick={() => handleRevokeSession(sess.id)}
-                        className="text-rose-600 hover:text-rose-800 hover:bg-rose-50 text-xs py-1"
+                        className="text-rose-600 hover:text-rose-800 hover:bg-rose-50 text-xs py-1 font-semibold rounded-xl"
                         leftIcon={<Trash2 className="w-3.5 h-3.5" />}
                       >
                         Revoke
@@ -465,7 +476,7 @@ export const SettingsPage: React.FC = () => {
                   </div>
                 ))
               ) : (
-                <p className="text-xs text-slate-400 py-4 text-center">
+                <p className="text-xs text-slate-400 py-6 text-center">
                   {isSessionsLoading ? 'Loading sessions...' : 'No other active sessions found.'}
                 </p>
               )}
@@ -473,12 +484,14 @@ export const SettingsPage: React.FC = () => {
           </Card>
 
           {/* Recent Security Audit Log Card */}
-          <Card>
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <Activity className="w-5 h-5 text-savelix-plum" />
+          <Card variant="elevated" className="border-slate-200/90">
+            <div className="flex items-center justify-between pb-3.5 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-savelix-lavender/70 text-savelix-plum flex items-center justify-center">
+                  <Activity className="w-4 h-4" />
+                </div>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Security Audit Activity</h3>
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">Security Audit Activity</h3>
                   <p className="text-xs text-slate-500">Immutable ledger events recorded in audit_logs</p>
                 </div>
               </div>
@@ -487,21 +500,21 @@ export const SettingsPage: React.FC = () => {
                 size="sm"
                 onClick={loadAuditLogs}
                 isLoading={isLogsLoading}
-                leftIcon={<RefreshCw className="w-3 h-3" />}
-                className="text-xs"
+                leftIcon={<RefreshCw className={`w-3 h-3 ${isLogsLoading ? 'animate-spin' : ''}`} />}
+                className="text-xs font-semibold rounded-xl"
               >
                 Refresh
               </Button>
             </div>
 
             {logsError && (
-              <div className="mt-3 p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-xs flex items-center justify-between gap-2">
+              <div className="mt-3 p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center justify-between gap-2 shadow-2xs font-medium">
                 <span>{logsError}</span>
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={loadAuditLogs}
-                  className="text-xs py-0.5 px-2 text-rose-700 border-rose-300 hover:bg-rose-100"
+                  className="text-xs py-0.5 px-2 text-rose-700 border-rose-300 hover:bg-rose-100 font-semibold"
                 >
                   Retry
                 </Button>
@@ -513,31 +526,31 @@ export const SettingsPage: React.FC = () => {
                 <>
                   <table className="w-full text-xs text-left">
                     <thead>
-                      <tr className="border-b border-slate-100 text-slate-400 font-semibold uppercase tracking-wider text-[11px]">
-                        <th className="py-2 px-2.5">Time</th>
-                        <th className="py-2 px-2.5">Action</th>
-                        <th className="py-2 px-2.5">Actor Type</th>
-                        <th className="py-2 px-2.5">Outcome</th>
+                      <tr className="border-b border-slate-100 text-slate-500 font-bold uppercase tracking-wider text-[11px] bg-slate-50/70">
+                        <th className="py-2.5 px-3">Time</th>
+                        <th className="py-2.5 px-3">Action</th>
+                        <th className="py-2.5 px-3">Actor Type</th>
+                        <th className="py-2.5 px-3">Outcome</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
                       {auditLogs.map((log) => (
-                        <tr key={log.id} className="hover:bg-slate-50/50">
-                          <td className="py-2 px-2.5 text-slate-500 whitespace-nowrap">
+                        <tr key={log.id} className="hover:bg-slate-50/60 transition-colors">
+                          <td className="py-2.5 px-3 text-slate-500 whitespace-nowrap">
                             {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                           </td>
-                          <td className="py-2 px-2.5 font-sans font-medium text-slate-800">
+                          <td className="py-2.5 px-3 font-sans font-semibold text-slate-800">
                             {log.action}
                           </td>
-                          <td className="py-2 px-2.5 text-slate-500 capitalize">
+                          <td className="py-2.5 px-3 text-slate-500 capitalize">
                             {log.actor_type.replace(/_/g, ' ')}
                           </td>
-                          <td className="py-2 px-2.5">
+                          <td className="py-2.5 px-3">
                             <span
-                              className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                 log.outcome === 'SUCCESS'
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-rose-50 text-rose-700'
+                                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                  : 'bg-rose-50 text-rose-800 border border-rose-200'
                               }`}
                             >
                               {log.outcome}
@@ -549,9 +562,9 @@ export const SettingsPage: React.FC = () => {
                   </table>
 
                   {/* Progressive Loading Controls */}
-                  <div className="mt-4 pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-400">
-                      Showing {auditLogs.length} of {auditTotal} audit {auditTotal === 1 ? 'event' : 'events'}
+                  <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-500 font-medium">
+                      Showing <strong className="text-slate-800 font-mono">{auditLogs.length}</strong> of <strong className="text-slate-800 font-mono">{auditTotal}</strong> audit {auditTotal === 1 ? 'event' : 'events'}
                     </span>
 
                     {hasMoreLogs && auditLogs.length < auditTotal ? (
@@ -561,7 +574,7 @@ export const SettingsPage: React.FC = () => {
                         onClick={handleSeeMoreAuditLogs}
                         isLoading={isLogsLoadingMore}
                         leftIcon={<ChevronDown className="w-3.5 h-3.5" />}
-                        className="text-xs text-savelix-plum border-slate-200 hover:bg-slate-50"
+                        className="text-xs text-savelix-plum border-slate-200 hover:bg-slate-50 font-semibold"
                       >
                         See More (Load 10 more)
                       </Button>
@@ -573,7 +586,7 @@ export const SettingsPage: React.FC = () => {
                   </div>
                 </>
               ) : (
-                <p className="text-xs text-slate-400 py-4 text-center">
+                <p className="text-xs text-slate-400 py-6 text-center">
                   {isLogsLoading ? 'Loading audit records...' : 'No recent audit events.'}
                 </p>
               )}
@@ -581,24 +594,24 @@ export const SettingsPage: React.FC = () => {
           </Card>
 
           {/* Security Architecture Reference */}
-          <Card>
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900">Platform Security Architecture Policies</h3>
-              <span className="text-[11px] font-semibold text-savelix-plum bg-savelix-lavender px-2 py-0.5 rounded">
+          <Card variant="elevated" className="border-slate-200/90">
+            <div className="flex items-center justify-between pb-3.5 border-b border-slate-100">
+              <h3 className="text-sm font-bold text-slate-900 tracking-tight">Platform Security Architecture Policies</h3>
+              <span className="text-[11px] font-bold text-savelix-plum bg-savelix-lavender/70 px-2.5 py-0.5 rounded-full border border-savelix-purple/20">
                 OWASP ASVS Standard
               </span>
             </div>
-            <div className="mt-3 divide-y divide-slate-100">
+            <div className="mt-3.5 divide-y divide-slate-100">
               {securityPolicies.map((pol) => {
                 const Icon = pol.icon;
                 return (
-                  <div key={pol.title} className="py-2.5 first:pt-0 last:pb-0">
+                  <div key={pol.title} className="py-3 first:pt-0 last:pb-0">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <Icon className="w-3.5 h-3.5 text-savelix-purple" />
-                        <span className="text-xs font-semibold text-slate-900">{pol.title}</span>
+                        <span className="text-xs font-bold text-slate-900">{pol.title}</span>
                       </div>
-                      <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                      <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                         {pol.status}
                       </span>
                     </div>
@@ -611,13 +624,13 @@ export const SettingsPage: React.FC = () => {
             </div>
           </Card>
 
-          <Card variant="muted">
+          <Card variant="muted" className="border-savelix-border/70">
             <div className="flex items-start gap-3">
               <Database className="w-5 h-5 text-savelix-plum flex-shrink-0 mt-0.5" />
               <div className="text-xs text-savelix-plum leading-relaxed">
-                <p className="font-bold text-slate-900">Authoritative Single Database Enforcement</p>
+                <p className="font-bold text-slate-900 text-sm">Authoritative Single Database Enforcement</p>
                 <p className="mt-1 text-slate-600">
-                  Per Master Charter Section 1, there is exactly one canonical PostgreSQL database. All mutations pass through authenticated REST endpoints under <code className="bg-white/80 px-1 py-0.5 rounded font-mono">/api/v1</code> and write to append-only audit logs.
+                  SAVELIX operates on exactly one authoritative PostgreSQL database. All mutations pass through authenticated REST endpoints under <code className="bg-white/90 px-1.5 py-0.5 rounded font-mono text-[11px] border border-savelix-border/60">/api/v1</code> and write to append-only audit logs.
                 </p>
               </div>
             </div>
@@ -627,3 +640,5 @@ export const SettingsPage: React.FC = () => {
     </div>
   );
 };
+
+export default SettingsPage;

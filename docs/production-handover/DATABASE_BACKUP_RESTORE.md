@@ -12,6 +12,10 @@
 > The backup and restore procedures and scripts (`backup.sh`, `restore.sh`, `backup.ps1`, `restore.ps1`) documented here have been engineered to standard PostgreSQL specification. However, **actual physical backup creation and full restore execution remain UNVERIFIED** until a complete restore test is successfully performed on an isolated test database.
 > The company infrastructure and DBA team must perform an isolated end-to-end restore drill before declaring backup operations production-certified.
 
+> [!CAUTION]
+> **PROHIBITION ON RESTORING DEVELOPMENT DUMPS TO PRODUCTION:**
+> Development and pre-cleanup backups (such as `backups/savelix_crm_pre_cleanup_*.dump`) contain synthetic testing history and local test identities. They must **never** be restored into the company's production database. Fresh production environments must be initialized solely via schema migrations (`npm run db:migrate`) and `create_admin.ts`.
+
 | Parameter | Policy |
 | :--- | :--- |
 | **Backup Format** | PostgreSQL Custom Compressed Format (`pg_dump -F c -b -v`) |

@@ -140,3 +140,26 @@ DATABASE_URL=postgresql://savelix_app_user:YourConfiguredPasswordHere@127.0.0.1:
 ```
 
 Proceed to [`DATABASE_MIGRATIONS.md`](./DATABASE_MIGRATIONS.md) to apply the authoritative schema.
+
+---
+
+## 6. Pre-Handover Test Data Cleanup & Fresh Production DB Invariant
+
+### 6.1 Local Development Database Cleanup (Zero Test Leads)
+Prior to production handover, the local PostgreSQL development database (`savelix_crm`) underwent an exhaustive, verified pre-handover data cleanup:
+1. **Pre-Cleanup Snapshot:** A verified standalone backup was generated before any data modification (`backups/savelix_crm_pre_cleanup_20261126_081831.dump`, 61.52 KB, verified with `pg_restore --list`).
+2. **Atomic Purge Transaction:** In an atomic `BEGIN ... COMMIT;` transaction, all **24 synthetic test leads**, **34 status transitions** (`lead_status_history`), **22 test idempotency keys** (`idempotency_keys`), and **57 test lead audit events** (`audit_logs`) were permanently and cleanly removed.
+3. **Preservation of System Records:** The primary administrative user (`adminsavelix@gmail.com`), core system authentication audit logs (60 entries), all 13 tables, 13 indexes, and 3 migration tracking records were strictly preserved.
+4. **Current Local Lead Count:** Exactly **0 leads** (`SELECT count(*) FROM leads;` returns `0`).
+
+### 6.2 Fresh Production Database Invariant (Strict Rule for Company Server Team)
+When provisioning the production database on company server hardware:
+
+> [!CAUTION]
+> **PROHIBITION ON IMPORTING DEVELOPMENT DATABASE DUMPS:**
+> Under **no circumstances** should local developer database dumps (`.dump` or `.sql` files) be imported or restored into the company's production PostgreSQL database. Development dumps contain ephemeral testing keys, synthetic patient identities, and mock history.
+
+To ensure pristine production integrity, follow this standard provisioning protocol:
+1. **Initialize Clean Schema via Migrations:** Run `npm run db:migrate` against the newly provisioned empty `savelix_crm` database. This applies migrations `001`, `002`, and `003`, establishing all 13 tables, 11 enums, triggers, and indexes with **zero records**.
+2. **Bootstrap Authoritative Super Administrator:** Run `npx tsx scripts/create_admin.ts` (or `npm run create-admin`) with the company-authorized production credentials to establish the initial `super_admin` account.
+3. **Verify Zero Leads:** Query `SELECT count(*) FROM leads;` to verify that the initial production database contains strictly **0 leads** prior to launch.

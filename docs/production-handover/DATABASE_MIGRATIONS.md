@@ -170,9 +170,10 @@ Migrations are located in [`database/migrations/`](file:///D:/SAVELIX%20SYSTEM%2
 | **`002_custom_service_and_duplicate_prevention.sql`** | Schema enhancement: Adds `custom_service_description` column to `leads`, adds conditional unique partial indexes on `phone` and `email` for active non-anonymized leads. | `002_custom_service_and_duplicate_prevention.down.sql` |
 | **`003_lead_source_and_entry_point_tracking.sql`** | Lead Attribution Normalization: Adds `entry_point` column and index, converts `source` to `VARCHAR(50)`, and backfills attribution metadata on legacy records without deleting any records. | `003_lead_source_and_entry_point_tracking.down.sql` |
 
-### Data Preservation & Metadata Backfill Guarantee
-- **Lead Records Preserved:** All 24 lead records remain present in the `leads` table. Zero records were deleted.
-- **Attribution Metadata Backfill:** Migration 003 updated and backfilled existing legacy rows to populate `entry_point` (e.g. `'booking_modal'`, `'contact_page'`, `'website_form'`) and normalize legacy source aliases (`'modal_appointment'` -> `'website'`, `'meta_ads'` -> `'facebook'`, `'google_ads'` -> `'google'`). Existing records were updated with accurate attribution metadata, rather than left untouched with obsolete schemas.
+### Data Preservation, Metadata Backfill & Clean State Guarantee
+- **Historical Migration 003 Backfill:** During Phase 2, Migration 003 successfully updated and backfilled legacy records to populate `entry_point` (e.g. `'booking_modal'`, `'contact_page'`, `'website_form'`) and normalize legacy source aliases (`'modal_appointment'` -> `'website'`, `'meta_ads'` -> `'facebook'`, `'google_ads'` -> `'google'`) with zero data loss.
+- **Pre-Handover Test Data Cleanup:** Following migration verification, the local development database was safely purged of all 24 synthetic test leads and dependent history records inside an atomic transaction (verified pre-cleanup backup archived at `backups/savelix_crm_pre_cleanup_20261126_081831.dump`). The local database currently contains strictly **0 leads**.
+- **Fresh Production Schema Invariant:** When migrations `001`, `002`, and `003` are executed against a fresh production database, they establish the complete authoritative schema with **zero records**. Company infrastructure engineers must **never import development database dumps** into production; the production environment must be initialized solely via `npm run db:migrate` and `create_admin.ts`.
 
 ### Tracking Mechanism
 The migrator creates and manages a tracking table:

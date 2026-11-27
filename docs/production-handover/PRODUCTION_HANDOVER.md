@@ -152,3 +152,4 @@ The documentation suite in `docs/production-handover/` contains targeted runbook
 11. [`TEST_VERIFICATION_REPORT.md`](file:///D:/SAVELIX%20SYSTEM%202.0/Savelix-FDKode/docs/production-handover/TEST_VERIFICATION_REPORT.md) — Pre-handover test execution evidence (298 API tests, 30 lead tests, 25 attribution tests).
 12. [`HANDOVER_CHECKLIST.md`](file:///D:/SAVELIX%20SYSTEM%202.0/Savelix-FDKode/docs/production-handover/HANDOVER_CHECKLIST.md) — Formal sign-off checklist and infrastructure prerequisite register.
 13. [`GITHUB_PAGES_PREVIEW_VS_PRODUCTION.md`](file:///D:/SAVELIX%20SYSTEM%202.0/Savelix-FDKode/docs/production-handover/GITHUB_PAGES_PREVIEW_VS_PRODUCTION.md) — Architectural boundary between static preview and production deployment.
+14. [`DEMO_MODE_LIFECYCLE.md`](file:///D:/SAVELIX%20SYSTEM%202.0/Savelix-FDKode/docs/production-handover/DEMO_MODE_LIFECYCLE.md) — Demo mode lifecycle across development, review, Phase 4 UI gating, and Phase 5 verification.

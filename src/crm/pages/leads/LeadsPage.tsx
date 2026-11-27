@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import gsap from 'gsap';
 import {
   Search,
   Filter,
@@ -21,6 +22,7 @@ import {
 import { LeadStatusBadge } from '../../components/ui/Badge.js';
 import { Button } from '../../components/ui/Button.js';
 import { Card } from '../../components/ui/Card.js';
+import { EmptyState } from '../../components/ui/EmptyState.js';
 import { LeadDetailDrawer } from '../../components/leads/LeadDetailDrawer.js';
 import { ApiError } from '../../services/apiClient.js';
 import type { LeadStatus, LeadSource, ServiceOffering } from '../../types/index.js';
@@ -65,7 +67,7 @@ export const LeadsPage: React.FC = () => {
   useEffect(() => {
     const handler = setTimeout(() => {
       setDebouncedSearch(searchTerm);
-      setCurrentPage(1); // Reset to page 1 on new search
+      setCurrentPage(1);
     }, 300);
     return () => clearTimeout(handler);
   }, [searchTerm]);
@@ -171,15 +173,45 @@ export const LeadsPage: React.FC = () => {
     }
   };
 
+  const pageRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!pageRef.current) return;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        '.gsap-lead-header',
+        { opacity: 0, y: 12 },
+        { opacity: 1, y: 0, duration: 0.5, ease: 'power2.out' }
+      );
+      gsap.fromTo(
+        '.gsap-lead-filter',
+        { opacity: 0, y: 14 },
+        { opacity: 1, y: 0, duration: 0.5, ease: 'power2.out', delay: 0.08 }
+      );
+      gsap.fromTo(
+        '.gsap-lead-content',
+        { opacity: 0, y: 16 },
+        { opacity: 1, y: 0, duration: 0.55, ease: 'power2.out', delay: 0.15 }
+      );
+    }, pageRef);
+
+    return () => ctx.revert();
+  }, []);
+
   const statusTabs = [
     { id: 'all', label: 'All Inquiries' },
-    { id: 'new', label: 'New Ingestion' },
+    { id: 'new', label: 'New Enquiries' },
     { id: 'contacted', label: 'Contacted' },
-    { id: 'follow_up', label: 'Follow Up' },
-    { id: 'converted', label: 'Converted' },
+    { id: 'follow_up', label: 'Follow-ups Due' },
+    { id: 'converted', label: 'Confirmed Appointments' },
     { id: 'unreachable', label: 'Unreachable' },
     { id: 'not_interested', label: 'Not Interested' },
-    { id: 'rejected', label: 'Rejected' },
+    { id: 'rejected', label: 'Unqualified' },
     { id: 'completed', label: 'Completed' }
   ];
 
@@ -208,26 +240,34 @@ export const LeadsPage: React.FC = () => {
 
   const startIndex = total === 0 ? 0 : (currentPage - 1) * pageSize + 1;
   const endIndex = Math.min(currentPage * pageSize, total);
+  const hasActiveFilters = debouncedSearch || selectedStatus !== 'all' || selectedService !== 'all' || selectedSource !== 'all';
 
   return (
-    <div className="space-y-6">
+    <div ref={pageRef} className="space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="gsap-lead-header flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Leads Management Queue</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Canonical patient intake pipeline with state machine enforcement and append-only audit tracking.
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+              Patient Enquiries & Triage Queue
+            </h1>
+            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-savelix-lavender/70 text-savelix-plum border border-savelix-purple/20">
+              {total} Total
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1 font-medium">
+            Inbound clinical consultation requests, triage history, and patient status workflows.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <Button
             variant="outline"
             size="sm"
             onClick={loadLeads}
             isLoading={isLoading}
-            leftIcon={<RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />}
-            className="text-xs"
+            leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
+            className="text-xs font-semibold rounded-xl"
           >
             Refresh Queue
           </Button>
@@ -235,12 +275,12 @@ export const LeadsPage: React.FC = () => {
       </div>
 
       {/* Filter & Search Bar */}
-      <Card className="p-4 space-y-4">
+      <Card variant="elevated" className="gsap-lead-filter p-4 sm:p-5 space-y-4 border-slate-200/80 bg-white/85 backdrop-blur-md">
         <div className="flex flex-col md:flex-row gap-3 items-center justify-between">
           {/* Search Box */}
           <div className="w-full md:max-w-md relative">
-            <div className="relative rounded-lg shadow-sm">
-              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+            <div className="relative rounded-xl shadow-2xs">
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
                 <Search className="w-4 h-4" />
               </div>
               <input
@@ -248,16 +288,16 @@ export const LeadsPage: React.FC = () => {
                 placeholder="Search patient name, phone, or reference (SVX-...)..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="block w-full rounded-lg border border-slate-300 text-xs transition-colors min-h-[40px] pl-9 pr-8 focus:border-savelix-purple focus:ring-1 focus:ring-savelix-purple"
+                className="block w-full rounded-xl border border-slate-300 text-xs sm:text-sm transition-all min-h-[42px] pl-10 pr-9 focus:border-savelix-purple focus:ring-2 focus:ring-savelix-purple/20"
               />
               {searchTerm && (
                 <button
                   type="button"
                   onClick={() => setSearchTerm('')}
-                  className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-slate-400 hover:text-slate-600"
+                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600"
                   aria-label="Clear search"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               )}
             </div>
@@ -266,7 +306,7 @@ export const LeadsPage: React.FC = () => {
           {/* Secondary Dropdown Filters */}
           <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
             {/* Service Filter */}
-            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+            <div className="flex items-center gap-1.5 text-xs text-slate-600 bg-slate-50 px-2.5 py-1 rounded-xl border border-slate-200/80">
               <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
               <select
                 value={selectedService}
@@ -274,7 +314,7 @@ export const LeadsPage: React.FC = () => {
                   setSelectedService(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="text-xs rounded-lg border border-slate-300 bg-white py-2 px-2.5 text-slate-700 focus:border-savelix-purple focus:ring-1 focus:ring-savelix-purple"
+                className="text-xs bg-transparent border-0 text-slate-700 font-medium focus:ring-0 cursor-pointer pr-4"
               >
                 {serviceOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -285,7 +325,7 @@ export const LeadsPage: React.FC = () => {
             </div>
 
             {/* Source Filter */}
-            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+            <div className="flex items-center gap-1.5 text-xs text-slate-600 bg-slate-50 px-2.5 py-1 rounded-xl border border-slate-200/80">
               <Filter className="w-3.5 h-3.5 text-slate-400" />
               <select
                 value={selectedSource}
@@ -293,7 +333,7 @@ export const LeadsPage: React.FC = () => {
                   setSelectedSource(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="text-xs rounded-lg border border-slate-300 bg-white py-2 px-2.5 text-slate-700 focus:border-savelix-purple focus:ring-1 focus:ring-savelix-purple"
+                className="text-xs bg-transparent border-0 text-slate-700 font-medium focus:ring-0 cursor-pointer pr-4"
               >
                 {sourceOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -302,176 +342,237 @@ export const LeadsPage: React.FC = () => {
                 ))}
               </select>
             </div>
+
+            {hasActiveFilters && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={clearAllFilters}
+                className="text-xs text-rose-600 hover:bg-rose-50"
+              >
+                Reset
+              </Button>
+            )}
           </div>
         </div>
 
-        {/* Status Filter Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-t border-slate-100 pt-3">
-          {statusTabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => handleStatusTabChange(tab.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors touch-target min-h-[36px] ${
-                selectedStatus === tab.id
-                  ? 'bg-savelix-plum text-white font-semibold shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        {/* Status Filter Tabs (Horizontal Scrollable on Mobile) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-t border-slate-100 pt-3.5 scrollbar-thin">
+          {statusTabs.map((tab) => {
+            const isActive = selectedStatus === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => handleStatusTabChange(tab.id)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap transition-all duration-150 touch-target min-h-[36px] ${
+                  isActive
+                    ? 'bg-gradient-to-r from-savelix-plum to-savelix-plum-hover text-white shadow-xs font-bold'
+                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
       </Card>
 
       {/* Error Alert */}
       {error && (
-        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between">
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs sm:text-sm text-rose-800 flex items-center justify-between shadow-xs">
           <div className="flex items-center gap-2.5">
             <AlertCircle className="w-5 h-5 text-rose-600 flex-shrink-0" />
-            <span>{error}</span>
+            <span className="font-medium leading-relaxed">{error}</span>
           </div>
-          <Button variant="outline" size="sm" onClick={loadLeads} className="text-xs py-1">
+          <Button variant="outline" size="sm" onClick={loadLeads} className="text-xs font-semibold">
             Retry
           </Button>
         </div>
       )}
 
-      {/* Leads Table Container */}
-      <Card className="p-0 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-700">
-            <thead className="bg-slate-50/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200">
-              <tr>
-                <th className="py-3 px-4">Reference</th>
-                <th className="py-3 px-4">Patient Name</th>
-                <th className="py-3 px-4">Phone / Contact</th>
-                <th className="py-3 px-4">Requested Service</th>
-                <th className="py-3 px-4">Source</th>
-                <th className="py-3 px-4">Canonical Status</th>
-                <th className="py-3 px-4">Ingested Date</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {/* Loading Shimmer State */}
-              {isLoading && leads.length === 0 && (
-                <>
-                  {[...Array(5)].map((_, i) => (
-                    <tr key={i} className="animate-pulse">
-                      <td className="py-3.5 px-4"><div className="h-4 bg-slate-200 rounded w-20" /></td>
-                      <td className="py-3.5 px-4"><div className="h-4 bg-slate-200 rounded w-28" /></td>
-                      <td className="py-3.5 px-4"><div className="h-4 bg-slate-200 rounded w-24" /></td>
-                      <td className="py-3.5 px-4"><div className="h-4 bg-slate-200 rounded w-32" /></td>
-                      <td className="py-3.5 px-4"><div className="h-4 bg-slate-200 rounded w-20" /></td>
-                      <td className="py-3.5 px-4"><div className="h-5 bg-slate-200 rounded-full w-20" /></td>
-                      <td className="py-3.5 px-4"><div className="h-4 bg-slate-200 rounded w-24" /></td>
-                      <td className="py-3.5 px-4 text-right"><div className="h-7 bg-slate-200 rounded w-16 ml-auto" /></td>
+      {/* Main Container: Mobile Cards (<md) + Desktop Table (>=md) */}
+      <Card variant="elevated" className="gsap-lead-content p-0 overflow-hidden border-slate-200/80 bg-white/85 backdrop-blur-md">
+        {/* Loading Shimmer State */}
+        {isLoading && leads.length === 0 && (
+          <div className="p-8 space-y-4">
+            {[...Array(4)].map((_, i) => (
+              <div key={i} className="animate-pulse flex items-center justify-between p-4 bg-slate-50/70 rounded-xl">
+                <div className="space-y-2">
+                  <div className="h-4 bg-slate-200 rounded w-24" />
+                  <div className="h-4 bg-slate-200 rounded w-40" />
+                </div>
+                <div className="h-7 bg-slate-200 rounded-full w-24" />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Empty State when leads.length === 0 */}
+        {!isLoading && leads.length === 0 && (
+          <div className="p-6 sm:p-10">
+            {hasActiveFilters ? (
+              <EmptyState
+                icon={Search}
+                title="No Matching Patient Enquiries"
+                description="No consultation records match the currently selected search, service, or source criteria. Clear or adjust your filters to view enquiries."
+                badge="Filter Active"
+                actionText="Clear All Filters"
+                onAction={clearAllFilters}
+              />
+            ) : (
+              <EmptyState
+                icon={Users}
+                title="Queue Ready for Inbound Consultations"
+                description="The clinical queue is currently clear and verified. New consultation bookings submitted via the clinic website will automatically populate here in real time."
+                badge="Clean Inbound State"
+                actionText="Refresh Queue"
+                onAction={loadLeads}
+              />
+            )}
+          </div>
+        )}
+
+        {/* Desktop Table View (>=md) */}
+        {!isLoading && leads.length > 0 && (
+          <>
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-700">
+                <thead className="bg-slate-50/90 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200">
+                  <tr>
+                    <th className="py-3.5 px-4 font-bold">Reference</th>
+                    <th className="py-3.5 px-4 font-bold">Patient Name</th>
+                    <th className="py-3.5 px-4 font-bold">Phone / Contact</th>
+                    <th className="py-3.5 px-4 font-bold">Requested Service</th>
+                    <th className="py-3.5 px-4 font-bold">Source</th>
+                    <th className="py-3.5 px-4 font-bold">Status</th>
+                    <th className="py-3.5 px-4 font-bold">Ingested Date</th>
+                    <th className="py-3.5 px-4 text-right font-bold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {leads.map((lead) => (
+                    <tr
+                      key={lead.id}
+                      onClick={() => handleOpenLead(lead.id)}
+                      className="hover:bg-savelix-lilac/50 cursor-pointer transition-colors group"
+                    >
+                      {/* Reference */}
+                      <td className="py-3.5 px-4">
+                        <span className="font-mono font-bold text-savelix-plum group-hover:text-savelix-purple transition-colors">
+                          {lead.reference_code}
+                        </span>
+                      </td>
+
+                      {/* Patient Name */}
+                      <td className="py-3.5 px-4 font-bold text-slate-900">
+                        {lead.full_name}
+                      </td>
+
+                      {/* Phone */}
+                      <td className="py-3.5 px-4 font-mono text-slate-600">
+                        <div className="flex items-center gap-1.5">
+                          <Phone className="w-3.5 h-3.5 text-slate-400" />
+                          <span>{lead.phone}</span>
+                        </div>
+                      </td>
+
+                      {/* Service */}
+                      <td className="py-3.5 px-4 text-slate-700">
+                        <div className="font-medium">{formatService(lead.service_requested)}</div>
+                        {lead.custom_service_description && (
+                          <div className="text-[11px] text-slate-400 font-normal truncate max-w-[180px]">
+                            Custom: {lead.custom_service_description}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Source */}
+                      <td className="py-3.5 px-4 text-slate-500 font-medium">
+                        {formatSource(lead.source)}
+                      </td>
+
+                      {/* Status */}
+                      <td className="py-3.5 px-4">
+                        <LeadStatusBadge status={lead.canonical_status} />
+                      </td>
+
+                      {/* Date */}
+                      <td className="py-3.5 px-4 text-slate-500 whitespace-nowrap font-medium">
+                        {formatDate(lead.created_at)}
+                      </td>
+
+                      {/* Actions */}
+                      <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleOpenLead(lead.id)}
+                          leftIcon={<Eye className="w-3.5 h-3.5" />}
+                          className="text-xs py-1 px-3 min-h-[32px] text-slate-600 hover:text-savelix-plum hover:bg-savelix-lavender/60 font-semibold"
+                        >
+                          Triage
+                        </Button>
+                      </td>
                     </tr>
                   ))}
-                </>
-              )}
+                </tbody>
+              </table>
+            </div>
 
-              {/* Empty State */}
-              {!isLoading && leads.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="py-16 text-center text-slate-500">
-                    <div className="w-12 h-12 rounded-2xl bg-savelix-lavender text-savelix-plum flex items-center justify-center mx-auto mb-3">
-                      <Users className="w-6 h-6" />
-                    </div>
-                    <p className="text-sm font-bold text-slate-900">No leads found</p>
-                    <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto">
-                      {debouncedSearch || selectedStatus !== 'all' || selectedService !== 'all' || selectedSource !== 'all'
-                        ? 'No inquiries match the current search or filter parameters.'
-                        : 'No patient inquiries in this queue yet. Inbound web submissions will appear automatically.'}
-                    </p>
-                    {(debouncedSearch || selectedStatus !== 'all' || selectedService !== 'all' || selectedSource !== 'all') && (
-                      <div className="mt-4">
-                        <Button variant="outline" size="sm" onClick={clearAllFilters} className="text-xs">
-                          Clear Filters
-                        </Button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              )}
-
-              {/* Data Rows */}
+            {/* Mobile App-like Card List (<md) */}
+            <div className="md:hidden divide-y divide-slate-100">
               {leads.map((lead) => (
-                <tr
+                <div
                   key={lead.id}
                   onClick={() => handleOpenLead(lead.id)}
-                  className="hover:bg-savelix-lilac/40 cursor-pointer transition-colors group"
+                  className="p-4 hover:bg-savelix-lilac/40 transition-colors space-y-3 touch-target"
                 >
-                  {/* Reference */}
-                  <td className="py-3.5 px-4">
-                    <span className="font-mono font-semibold text-savelix-plum group-hover:text-savelix-purple">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-bold text-savelix-plum">
                       {lead.reference_code}
                     </span>
-                  </td>
+                    <LeadStatusBadge status={lead.canonical_status} size="xs" />
+                  </div>
 
-                  {/* Patient Name */}
-                  <td className="py-3.5 px-4 font-semibold text-slate-900">
-                    {lead.full_name}
-                  </td>
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900">{lead.full_name}</h4>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {formatService(lead.service_requested)} • {formatSource(lead.source)}
+                    </p>
+                  </div>
 
-                  {/* Phone */}
-                  <td className="py-3.5 px-4 font-mono text-slate-600">
-                    <div className="flex items-center gap-1.5">
+                  <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
+                    <div className="flex items-center gap-1.5 font-mono">
                       <Phone className="w-3.5 h-3.5 text-slate-400" />
                       <span>{lead.phone}</span>
                     </div>
-                  </td>
+                    <span>{formatDate(lead.created_at)}</span>
+                  </div>
 
-                  {/* Service */}
-                  <td className="py-3.5 px-4 text-slate-700">
-                    <div>{formatService(lead.service_requested)}</div>
-                    {lead.custom_service_description && (
-                      <div className="text-[11px] text-slate-400 font-normal truncate max-w-[180px]">
-                        Custom: {lead.custom_service_description}
-                      </div>
-                    )}
-                  </td>
-
-                  {/* Source */}
-                  <td className="py-3.5 px-4 text-slate-500">
-                    {formatSource(lead.source)}
-                  </td>
-
-                  {/* Status */}
-                  <td className="py-3.5 px-4">
-                    <LeadStatusBadge status={lead.canonical_status} />
-                  </td>
-
-                  {/* Date */}
-                  <td className="py-3.5 px-4 text-slate-500 whitespace-nowrap">
-                    {formatDate(lead.created_at)}
-                  </td>
-
-                  {/* Actions */}
-                  <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                  <div className="pt-2" onClick={(e) => e.stopPropagation()}>
                     <Button
-                      variant="ghost"
+                      variant="subtle"
                       size="sm"
                       onClick={() => handleOpenLead(lead.id)}
+                      className="w-full text-xs font-bold"
                       leftIcon={<Eye className="w-3.5 h-3.5" />}
-                      className="text-xs py-1 px-2.5 min-h-[32px] text-slate-600 hover:text-savelix-plum hover:bg-savelix-lavender/50"
                     >
-                      Triage
+                      Open Lead Triage
                     </Button>
-                  </td>
-                </tr>
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </div>
+          </>
+        )}
 
         {/* Pagination Bar */}
         {total > 0 && (
-          <div className="px-4 py-3 bg-slate-50/70 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+          <div className="px-4 py-3.5 bg-slate-50/80 border-t border-slate-200/90 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
             <div>
-              Showing <span className="font-semibold text-slate-800">{startIndex}</span> to{' '}
-              <span className="font-semibold text-slate-800">{endIndex}</span> of{' '}
-              <span className="font-semibold text-slate-800">{total}</span> leads
+              Showing <span className="font-bold text-slate-900 font-mono">{startIndex}</span> to{' '}
+              <span className="font-bold text-slate-900 font-mono">{endIndex}</span> of{' '}
+              <span className="font-bold text-slate-900 font-mono">{total}</span> leads
             </div>
 
             <div className="flex items-center gap-2">
@@ -481,13 +582,13 @@ export const LeadsPage: React.FC = () => {
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 disabled={currentPage <= 1 || isLoading}
                 leftIcon={<ChevronLeft className="w-4 h-4" />}
-                className="text-xs py-1 px-2.5 min-h-[34px]"
+                className="text-xs py-1 px-3 min-h-[34px] font-semibold"
               >
                 Previous
               </Button>
 
-              <span className="font-medium text-slate-700 px-2">
-                Page {currentPage} of {totalPages}
+              <span className="font-semibold text-slate-800 px-2 font-mono">
+                {currentPage} / {totalPages}
               </span>
 
               <Button
@@ -496,7 +597,7 @@ export const LeadsPage: React.FC = () => {
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 disabled={currentPage >= totalPages || isLoading}
                 rightIcon={<ChevronRight className="w-4 h-4" />}
-                className="text-xs py-1 px-2.5 min-h-[34px]"
+                className="text-xs py-1 px-3 min-h-[34px] font-semibold"
               >
                 Next
               </Button>

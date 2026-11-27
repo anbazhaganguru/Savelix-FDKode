@@ -11,8 +11,7 @@ import {
   Unlink,
   CheckCircle2,
   AlertCircle
-}
-  from 'lucide-react';
+} from 'lucide-react';
 import { Card } from '../../components/ui/Card.js';
 import { Badge } from '../../components/ui/Badge.js';
 import { Button } from '../../components/ui/Button.js';
@@ -53,7 +52,7 @@ export const InstagramAnalyticsPage: React.FC = () => {
         window.location.href = res.url;
       } else {
         setActionMessage({
-          text: 'Meta App credentials (META_APP_ID / META_APP_SECRET) are not configured in the server environment. Please configure them in services/api/.env to proceed with OAuth authorization.',
+          text: 'Meta App credentials (META_APP_ID / META_APP_SECRET) are not configured in the server environment. Please contact the clinic administrator to configure OAuth authorization.',
           type: 'info'
         });
       }
@@ -83,7 +82,7 @@ export const InstagramAnalyticsPage: React.FC = () => {
   };
 
   const handleDisconnect = async () => {
-    if (!window.confirm('Are you sure you want to disconnect Meta (Instagram & Facebook)? Stored credentials will be purged.')) {
+    if (!window.confirm('Are you sure you want to disconnect Meta / Instagram? Stored tokens will be revoked.')) {
       return;
     }
     setActionMessage(null);
@@ -102,52 +101,53 @@ export const InstagramAnalyticsPage: React.FC = () => {
   const isDegraded = sourceData?.sync_status === 'DEGRADED';
 
   const metaPermissions = [
-    'instagram_basic',
-    'instagram_manage_insights',
     'pages_show_list',
     'pages_read_engagement',
-    'read_insights'
+    'instagram_basic',
+    'instagram_manage_insights'
   ];
 
   const plannedMetrics = [
-    { name: 'Instagram Reach & Profile Views', desc: 'Unique Instagram accounts reached through clinical wellness posts and stories' },
-    { name: 'Direct Message Inquiry Conversions', desc: 'Patients initiated through Instagram direct messaging' },
-    { name: 'Bio Link & Story CTA Click-Throughs', desc: 'Inbound referral traffic tagged with utm_source=instagram' },
-    { name: 'Facebook Page Post Engagements', desc: 'Patient community interactions and discussion reactions on Facebook Page posts' }
+    { name: 'Professional Profile Impressions', desc: 'Total accounts reached across Instagram feed posts, reels, and clinical carousels' },
+    { name: 'Profile Visits & Bio Link Clicks', desc: 'Inbound traffic redirected to the SAVELIX website consultation intake portal' },
+    { name: 'Story & Post Engagement Rate', desc: 'Likes, saves, comments, and shares measuring patient mental health awareness engagement' },
+    { name: 'Direct Message (DM) Lead Inflow', desc: 'Direct patient inquiries initiated through Instagram Direct messaging' }
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 sm:space-y-8 animate-fadeIn">
       {/* Navigation Header */}
       <div>
-        <div className="flex items-center gap-2 mb-1">
+        <div className="flex items-center gap-2 mb-1.5">
           <Link
             to="/crm/analytics"
-            className="text-xs text-savelix-plum hover:underline inline-flex items-center gap-1 font-medium"
+            className="text-xs text-savelix-purple hover:text-savelix-plum inline-flex items-center gap-1 font-bold transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Back to Analytics Hub
           </Link>
         </div>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <Share2 className="w-5 h-5 text-pink-600" />
-              Instagram & Facebook Social Analytics (Meta Graph API)
+            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 flex items-center gap-2.5 tracking-tight">
+              <div className="w-8 h-8 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center">
+                <Share2 className="w-4 h-4" />
+              </div>
+              Instagram & Facebook Analytics
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Official Meta Graph API v21.0 integration for Instagram Professional & Facebook Page insights.
+            <p className="text-xs sm:text-sm text-slate-500 mt-1">
+              Official Meta integration for Instagram Professional accounts and Facebook Pages.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             {isConnected ? (
-              <Badge variant="success">Connected & Active</Badge>
+              <Badge variant="success" dot>Connected & Active</Badge>
             ) : isDegraded ? (
-              <Badge variant="warning">Rate Limited / Degraded</Badge>
+              <Badge variant="warning" dot>Token Near Expiry / Degraded</Badge>
             ) : isError ? (
-              <Badge variant="danger">Token Expired / Error</Badge>
+              <Badge variant="danger" dot>Token Expired / Error</Badge>
             ) : (
-              <Badge variant="warning">Pending Authorization</Badge>
+              <Badge variant="warning" dot>Pending Authorization</Badge>
             )}
 
             <Button
@@ -155,7 +155,8 @@ export const InstagramAnalyticsPage: React.FC = () => {
               size="sm"
               onClick={loadStatus}
               isLoading={isLoading}
-              leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+              leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
+              className="text-xs font-semibold rounded-xl"
             >
               Refresh
             </Button>
@@ -166,29 +167,30 @@ export const InstagramAnalyticsPage: React.FC = () => {
       {/* Action Message Alert */}
       {actionMessage && (
         <div
-          className={`rounded-xl p-4 text-xs flex items-start gap-3 ${actionMessage.type === 'success'
+          className={`rounded-2xl p-4 text-xs sm:text-sm flex items-start gap-3 shadow-2xs ${
+            actionMessage.type === 'success'
               ? 'bg-emerald-50 border border-emerald-200 text-emerald-900'
               : actionMessage.type === 'error'
-                ? 'bg-rose-50 border border-rose-200 text-rose-900'
-                : 'bg-blue-50 border border-blue-200 text-blue-900'
-            }`}
+              ? 'bg-rose-50 border border-rose-200 text-rose-900'
+              : 'bg-blue-50 border border-blue-200 text-blue-900'
+          }`}
         >
           {actionMessage.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5" />
           ) : (
-            <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
+            <AlertCircle className="w-5 h-5 text-rose-600 flex-shrink-0 mt-0.5" />
           )}
-          <span>{actionMessage.text}</span>
+          <span className="leading-relaxed font-medium">{actionMessage.text}</span>
         </div>
       )}
 
-      {/* Zero Synthetic Data Notice */}
-      <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
+      {/* Strict Anti-Synthetic Data Notice */}
+      <div className="bg-amber-50/90 border border-amber-200/80 rounded-2xl p-4 sm:p-5 flex items-start gap-3.5 shadow-2xs">
         <ShieldAlert className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
-        <div className="text-xs text-amber-900 leading-relaxed">
-          <p className="font-bold">Zero Mock Data Policy (AGENTS.md Section 4)</p>
-          <p className="mt-0.5 text-amber-800">
-            In compliance with healthcare communication standards, no synthetic follower counts or mock engagement charts will be displayed until authorized Meta Business Manager permissions and system user access tokens are bound.
+        <div className="text-xs sm:text-sm text-amber-900 leading-relaxed">
+          <p className="font-bold">Authoritative Data Standard</p>
+          <p className="mt-1 text-amber-800 text-xs leading-relaxed">
+            Per SAVELIX verified data policy, no estimated, synthetic, or placeholder social reach statistics will be displayed as live metrics until the official Meta Graph API OAuth token exchange is completed.
           </p>
         </div>
       </div>
@@ -196,16 +198,15 @@ export const InstagramAnalyticsPage: React.FC = () => {
       {/* Main Content Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          {/* Connection Actions Card */}
-          <Card>
+          <Card variant="elevated" className="border-slate-200/90">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
               <div>
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
                   <KeyRound className="w-4 h-4 text-savelix-purple" />
-                  Meta Authorization & Account Connection
+                  Meta Business App & Graph API Setup
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Official OAuth 2.0 authorization dialog for Instagram Business & Facebook Pages
+                  Official OAuth 2.0 flow with Meta for Developers
                 </p>
               </div>
 
@@ -218,6 +219,7 @@ export const InstagramAnalyticsPage: React.FC = () => {
                       onClick={handleSync}
                       isLoading={isSyncing}
                       leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                      className="font-semibold"
                     >
                       Sync Now
                     </Button>
@@ -225,7 +227,7 @@ export const InstagramAnalyticsPage: React.FC = () => {
                       variant="outline"
                       size="sm"
                       onClick={handleDisconnect}
-                      className="text-rose-600 hover:bg-rose-50 border-rose-200"
+                      className="text-rose-600 hover:bg-rose-50 border-rose-200 font-semibold"
                       leftIcon={<Unlink className="w-3.5 h-3.5" />}
                     >
                       Disconnect
@@ -237,6 +239,7 @@ export const InstagramAnalyticsPage: React.FC = () => {
                     size="sm"
                     onClick={handleConnect}
                     rightIcon={<ExternalLink className="w-3.5 h-3.5" />}
+                    className="font-bold shadow-xs"
                   >
                     Connect with Meta
                   </Button>
@@ -246,14 +249,14 @@ export const InstagramAnalyticsPage: React.FC = () => {
 
             <div className="mt-4 space-y-4 text-xs leading-relaxed text-slate-600">
               <p>
-                To enable Instagram and Facebook metrics, the clinic Instagram account must be an <strong className="text-slate-800">Instagram Professional (Business or Creator)</strong> account connected to the official SAVELIX Meta Business Facebook Page.
+                To enable Instagram and Facebook insights, link the SAVELIX clinic Meta Business Manager account through the Meta Graph API authorization flow.
               </p>
 
               <div>
-                <span className="font-semibold text-slate-800 block mb-1">Required Meta App Permissions:</span>
+                <span className="font-bold text-slate-800 block mb-1.5">Required Meta Permissions:</span>
                 <div className="space-y-1.5 font-mono text-[11px]">
                   {metaPermissions.map((perm) => (
-                    <div key={perm} className="bg-slate-100 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700">
+                    <div key={perm} className="bg-slate-50 px-3 py-2 rounded-xl border border-slate-200 text-slate-700">
                       {perm}
                     </div>
                   ))}
@@ -261,37 +264,37 @@ export const InstagramAnalyticsPage: React.FC = () => {
               </div>
 
               <div>
-                <span className="font-semibold text-slate-800 block mb-1">Required Server Environment Variables (services/api/.env):</span>
-                <pre className="bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto text-[11px] font-mono leading-relaxed">
-                  {`META_APP_ID="<your-meta-app-id>"
+                <span className="font-bold text-slate-800 block mb-1.5">Required Server Environment Configuration:</span>
+                <pre className="bg-slate-900 text-slate-100 p-4 rounded-xl overflow-x-auto text-[11px] font-mono leading-relaxed border border-slate-800">
+{`META_APP_ID="<your-meta-app-id>"
 META_APP_SECRET="<your-meta-app-secret>"
-INSTAGRAM_BUSINESS_ACCOUNT_ID="<instagram-professional-account-id>"
-FACEBOOK_PAGE_ID="<facebook-page-id>"`}
+META_PAGE_ID="<your-facebook-page-id>"
+INSTAGRAM_ACCOUNT_ID="<your-instagram-business-account-id>"`}
                 </pre>
               </div>
 
               <div className="pt-2 border-t border-slate-100">
-                <span className="font-semibold text-slate-800 block mb-2">OAuth Authorization Protocol:</span>
-                <ol className="list-decimal list-inside space-y-1 text-slate-600 pl-1">
-                  <li>In Meta for Developers, create a Business App titled <code className="bg-slate-100 px-1 py-0.5 rounded">SAVELIX CRM</code>.</li>
-                  <li>In Meta Business Settings, link the Instagram Professional Account with the SAVELIX Facebook Page.</li>
-                  <li>Click <strong className="text-slate-800">Connect with Meta</strong> to launch the official authorization dialog.</li>
-                  <li>Upon approval, the backend securely exchanges the code for a 60-day long-lived access token, encrypted at rest via AES-256-GCM.</li>
+                <span className="font-bold text-slate-800 block mb-2">Meta Developer Configuration Steps:</span>
+                <ol className="list-decimal list-inside space-y-1.5 text-slate-600 pl-1">
+                  <li>In <strong className="text-slate-800">developers.facebook.com</strong>, create a Business App with <strong className="text-slate-800">Instagram Graph API</strong> and <strong className="text-slate-800">Facebook Login for Business</strong>.</li>
+                  <li>Ensure the SAVELIX Instagram account is a Professional Account linked to the official SAVELIX Facebook Page.</li>
+                  <li>Add OAuth redirect URI: <code className="bg-slate-100 px-1.5 py-0.5 rounded font-mono text-[11px]">https://crm.savelixclinic.com/api/v1/crm/analytics/oauth/meta/callback</code>.</li>
+                  <li>Click <strong className="text-slate-900">Connect with Meta</strong> to complete token exchange and store the 60-day long-lived token.</li>
                 </ol>
               </div>
             </div>
           </Card>
 
           {/* Planned Telemetry Metrics */}
-          <Card>
-            <h3 className="text-sm font-bold text-slate-900 pb-3 border-b border-slate-100">
+          <Card variant="elevated" className="border-slate-200/90">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 pb-3.5 border-b border-slate-100">
               Target Telemetry Schema (Live Data View)
             </h3>
-            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {plannedMetrics.map((item) => (
-                <div key={item.name} className="p-3 rounded-lg bg-slate-50 border border-slate-100">
-                  <span className="text-xs font-semibold text-slate-900 block">{item.name}</span>
-                  <span className="text-[11px] text-slate-500 mt-0.5 block leading-relaxed">{item.desc}</span>
+                <div key={item.name} className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70 shadow-2xs">
+                  <span className="text-xs font-bold text-slate-900 block">{item.name}</span>
+                  <span className="text-[11px] text-slate-500 mt-1 block leading-relaxed">{item.desc}</span>
                 </div>
               ))}
             </div>
@@ -300,39 +303,41 @@ FACEBOOK_PAGE_ID="<facebook-page-id>"`}
 
         {/* Integration Summary Sidebar */}
         <div className="space-y-4">
-          <Card>
-            <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-3">Connection Details</h4>
-            <div className="space-y-3 text-xs">
+          <Card variant="elevated" className="border-slate-200/90">
+            <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-3.5">Connection Details</h4>
+            <div className="space-y-3.5 text-xs">
               <div>
-                <span className="text-slate-400 block text-[11px]">Sync Health</span>
-                <span className="font-semibold text-slate-800 block mt-0.5">
+                <span className="text-slate-400 block text-[11px] font-medium">Sync Health</span>
+                <span className="font-bold text-slate-900 block mt-0.5 font-mono">
                   {sourceData?.sync_status || 'NOT_CONFIGURED'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[11px]">API Provider</span>
-                <span className="font-medium text-slate-800">Meta Graph API v21.0</span>
+                <span className="text-slate-400 block text-[11px] font-medium">API Provider</span>
+                <span className="font-semibold text-slate-800">Meta Graph API v21.0</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[11px]">Last Successful Sync</span>
-                <span className="font-mono text-[11px] text-slate-600">
+                <span className="text-slate-400 block text-[11px] font-medium">Last Successful Sync</span>
+                <span className="font-mono text-[11px] text-slate-600 block mt-0.5">
                   {sourceData?.last_successful_sync_at
                     ? new Date(sourceData.last_successful_sync_at).toLocaleString('en-IN')
                     : 'Not synced yet'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[11px]">Attribution Tracking</span>
-                <span className="font-mono text-[11px] text-slate-600">utm_source=instagram / facebook</span>
+                <span className="text-slate-400 block text-[11px] font-medium">Attribution Tracking</span>
+                <span className="font-mono text-[11px] text-slate-700 bg-slate-100 px-2 py-0.5 rounded inline-block mt-0.5">
+                  utm_source=instagram
+                </span>
               </div>
             </div>
           </Card>
 
-          <Card variant="muted" className="p-4">
+          <Card variant="muted" className="p-4 border-savelix-border/70">
             <div className="flex items-start gap-2.5">
               <Info className="w-4 h-4 text-savelix-purple flex-shrink-0 mt-0.5" />
               <p className="text-xs text-savelix-plum leading-relaxed">
-                Patient leads referred from Instagram bio links, Facebook posts, or Meta Ads campaigns are actively captured via UTM parameter tracking into the central PostgreSQL database.
+                Consultation inquiries originating from Instagram bio links, stories, or Facebook Page posts are automatically classified by source and stored with encrypted clinical notes in PostgreSQL.
               </p>
             </div>
           </Card>
@@ -341,3 +346,5 @@ FACEBOOK_PAGE_ID="<facebook-page-id>"`}
     </div>
   );
 };
+
+export default InstagramAnalyticsPage;

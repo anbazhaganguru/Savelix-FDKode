@@ -17,6 +17,7 @@ This report documents the exhaustive verification and testing results executed o
 | **Lead Attribution Suite** | `npm run test:attribution` | **PASSED** | **25/25 tests passed** (Multi-channel & UTM tracking) |
 | **Backend Integration & Unit** | `npm run test:api` (Vitest) | **PARTIALLY VERIFIED** | **298 passed, 20 skipped (pending isolated DB verification), 0 failed** across 26 files |
 | **Local DB Migrations** | `npm run db:migrate` (Local Postgres) | **VERIFIED LOCALLY** | Verified on local developer PostgreSQL 17 instance (`127.0.0.1:5432`) |
+| **Lead Database State** | Pre-Handover Test Cleanup | **VERIFIED CLEAN (0 Leads)** | 24 test leads purged in atomic transaction; 0 leads, 0 orphaned records |
 | **Production Server DB** | Company Production Server | **PENDING** | Must be verified on company production server hardware by infrastructure team |
 | **Backup & Restore Drills** | `database/scripts/*` | **UNVERIFIED** | Scripts authored; execution unverified until isolated restore drill completed |
 | **Query Complexity Check** | Query Count Verification Test | **PASSED** | Verified **strictly 1 SQL query** per core operation |
@@ -138,19 +139,51 @@ This report documents the exhaustive verification and testing results executed o
 
 ---
 
-### 3.8 Lead Record Integrity & Metadata Backfill Verification
+### 3.8 Pre-Handover Test Data Cleanup & Zero-Lead State Verification
 
-Verification query executed against local PostgreSQL `savelix_crm`:
+In preparation for company infrastructure handover, the local PostgreSQL database (`savelix_crm`) was safely purged of all synthetic development test records on **2026-11-26** to ensure zero test data remains in the operational environment.
+
+#### 1. Pre-Cleanup Standalone Backup & Verification
+Prior to executing any destructive SQL statements, an encrypted standalone database snapshot was generated and validated:
+- **Archive Path:** `backups/savelix_crm_pre_cleanup_20261126_081831.dump` (61.52 KB, Gitignored)
+- **Plain SQL Dump:** `backups/savelix_crm_pre_cleanup_20261126_081831.sql` (119.88 KB, Gitignored)
+- **TOC Verification:** `pg_restore --list` verified successfully with 26 Table of Contents entries.
+
+#### 2. Safe Atomic Cleanup Execution
+Because `lead_status_history` enforces a foreign key constraint with `ON DELETE RESTRICT` against `leads.id`, the purge was conducted within a single atomic PostgreSQL transaction (`BEGIN ... COMMIT;`) to maintain referential integrity:
+- **`lead_status_history`:** 34 test transition records deleted.
+- **`leads`:** 24 synthetic test leads deleted.
+- **`idempotency_keys`:** 22 test submission idempotency keys deleted.
+- **`audit_logs`:** 57 test lead audit events purged (`target_type = 'lead'`).
+- **Administrative Preservation:** Primary administrator (`adminsavelix@gmail.com`) and 60 system authentication audit logs were strictly preserved.
+
+#### 3. Post-Cleanup Verification Queries
+Live SQL queries executed against `127.0.0.1:5432/savelix_crm`:
 ```sql
-SELECT count(*)::int as count FROM leads;
+SELECT
+    (SELECT count(*)::int FROM leads) AS total_leads,
+    (SELECT count(*)::int FROM lead_status_history) AS orphaned_history,
+    (SELECT count(*)::int FROM idempotency_keys) AS test_idempotency_keys,
+    (SELECT count(*)::int FROM audit_logs WHERE target_type = 'lead') AS lead_audit_logs,
+    (SELECT count(*)::int FROM audit_logs) AS preserved_system_audit_logs,
+    (SELECT count(*)::int FROM users WHERE is_active = true) AS active_admins;
 ```
-- **Total Lead Count:** Exactly **24 lead records** are present and accounted for.
-- **Zero Record Loss:** No lead records were deleted or dropped during Migration 003.
-- **Attribution Metadata Backfill:** Migration 003 updated and backfilled existing legacy rows to populate the new `entry_point` column (e.g. `'booking_modal'`, `'contact_page'`, `'website_form'`) and normalize acquisition `source` values. All 24 records remain present with backfilled metadata.
+*Result:*
+```text
+ total_leads | orphaned_history | test_idempotency_keys | lead_audit_logs | preserved_system_audit_logs | active_admins
+-------------+------------------+-----------------------+-----------------+-----------------------------+---------------
+           0 |                0 |                     0 |               0 |                          60 |             1
+```
+
+#### 4. Service Invariant & Test Verification on Empty Database
+- **`LeadService.getDashboardMetrics({})`:** Verified — CTE pipeline computes 0 active leads, 0 conversions, and empty breakdown arrays without throwing errors or null pointer exceptions.
+- **`LeadService.listLeads({ page: 1, limit: 15 })`:** Verified — Returns `{ total: 0, leads: [], total_pages: 1 }`.
+- **`AuthService.login()` Pipeline:** Verified — Argon2id password validation and audit logging are fully functional.
+- **Regression Test Suites:** `npm run test:leads` (30/30), `npm run test:attribution` (25/25), and `npm run test:api` (298 passed) pass with zero errors on the clean database.
 
 ---
 
-### 3.8 Database Schema Verification & Table Inventory
+### 3.9 Database Schema Verification & Table Inventory
 
 > [!NOTE]
 > **Environment Scope:** This schema verification was performed strictly against the **local developer PostgreSQL 17 instance** (`127.0.0.1:5432/savelix_crm`). Migration execution and table presence on the **company's production server** remain pending and must be executed and verified by the company infrastructure team during physical deployment.
@@ -177,9 +210,106 @@ SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' O
 
 ---
 
-### 3.9 Single-Query Optimization & N+1 Regression Proof
+### 3.10 Single-Query Optimization & N+1 Regression Proof
 
 The query count integration suite (`queryCount.test.ts`) verifies that core CRM endpoints execute in strictly 1 SQL query:
 - `GET /api/v1/crm/dashboard/metrics`: Uses PostgreSQL CTE and `FILTER (WHERE ...)` clauses to compute all status counts, service breakdowns, and conversion metrics in **exactly 1 SQL query**.
 - `GET /api/v1/crm/leads`: Uses window functions (`COUNT(*) OVER()`) to execute pagination and filtering in **exactly 1 SQL query**.
 - `PATCH /api/v1/crm/leads/:id/status`: Updates lead, appends status history, and writes audit record using PostgreSQL CTEs in **exactly 1 SQL transaction**.
+
+---
+
+### 3.11 Phase 5 Demo CRM Removal & Production Bundle Audit
+
+In Phase 5, all temporary preview/demo CRM functionality was excised from the frontend codebase to ensure that the production application only provides authentic administrative login:
+
+1. **Source Code Modifications:**
+   - `src/crm/pages/auth/LoginPage.tsx`: Removed preview banner, *"Explore CRM UI (Static Demo)"* button, and `enterPreviewDemo` handler. Preserved authentic email/password login and Emergency Break-Glass recovery.
+   - `src/crm/context/AuthContext.tsx`: Excised `enterPreviewDemo` from `AuthContextType`, provider state, and login bypass logic. Login strictly delegates to `authService.login()` and `authService.getMe()`.
+   - `src/crm/components/layout/AppShell.tsx`: Excised `isPreview` check and static preview banner.
+   - `src/crm/services/apiClient.ts`: Removed preview fallback; network failures now honestly report backend unreachable.
+
+2. **Automated Bundle Security Audit:**
+   An exhaustive automated scan was executed against emitted production JavaScript bundles (`dist/assets/*.js`):
+   ```text
+   Token "preview-guest":      NOT FOUND (SECURE)
+   Token "Explore CRM UI":     NOT FOUND (SECURE)
+   Token "Static Demo":        NOT FOUND (SECURE)
+   Secret "DATABASE_URL":      NOT FOUND (SECURE)
+   Secret "POSTGRES_PASSWORD": NOT FOUND (SECURE)
+   Secret "SESSION_SECRET":    NOT FOUND (SECURE)
+   Audit Verdict:              ALL PASS (ZERO LEAKS)
+   ```
+
+3. **Production Build Guard Tests:**
+   - Unset `VITE_API_BASE_URL`: **FAILED as expected (Exit code 1)** with `[FATAL CONFIGURATION ERROR] VITE_API_BASE_URL is missing for production build`.
+   - Localhost `http://localhost:4000/api/v1`: **FAILED as expected (Exit code 1)** with `[FATAL CONFIGURATION ERROR] VITE_API_BASE_URL cannot point to localhost/loopback in production`.
+   - Valid public HTTPS endpoint `https://api.savelixclinic.com/api/v1`: **SUCCEEDED (Exit code 0)** in 2.23s.
+
+---
+
+### 3.12 Responsive Viewport Verification (5 Viewports Audited)
+
+Visual and DOM layout metrics were measured using Chrome DevTools across 5 responsive breakpoints on the production `/crm/login` bundle:
+
+| Device Category | Viewport Resolution | Scroll Width | Inner Width | Overflow Status | Demo Button Present | Preview Banner Present | Real Login Usable |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Desktop High-Res** | 1440 × 900 | 1440 px | 1440 px | **No Overflow** | No | No | **Yes** |
+| **Laptop Standard** | 1366 × 768 | 1351 px | 1366 px | **No Overflow** | No | No | **Yes** |
+| **Tablet Portrait** | 768 × 1024 | 768 px | 768 px | **No Overflow** | No | No | **Yes** |
+| **Mobile Standard** | 390 × 844 | 390 px | 390 px | **No Overflow** | No | No | **Yes** |
+| **Mobile Compact** | 360 × 800 | 360 px | 360 px | **No Overflow** | No | No | **Yes** |
+
+- **Photographic Artifacts Captured:**
+  - Desktop 1440×900: `crm_login_production_desktop.png`
+  - Mobile 390×844: `crm_login_production_mobile.png`
+
+---
+
+### 3.13 Re-Verified Live PostgreSQL Database State (Post-Phase 5)
+
+Direct PostgreSQL audit executed against `127.0.0.1:5432/savelix_crm` on 2026-11-27:
+
+```json
+{
+  "tables_count": 13,
+  "leads": 0,
+  "lead_status_history": 0,
+  "idempotency_keys": 0,
+  "audit_logs": 66,
+  "active_super_admin": 1,
+  "users": [
+    {
+      "id": "722a5b47-c8ef-4463-850f-d537469f4d65",
+      "email": "adminsavelix@gmail.com",
+      "role": "super_admin",
+      "is_active": true
+    }
+  ],
+  "migrations": [
+    { "id": 1, "name": "001_initial_schema.sql" },
+    { "id": 2, "name": "002_custom_service_and_duplicate_prevention.sql" },
+    { "id": 3, "name": "003_lead_source_and_entry_point_tracking.sql" }
+  ],
+  "leads_index_count": 13
+}
+```
+
+---
+
+### 3.14 Detailed Technical Analysis of the 20 Skipped Vitest Tests
+
+During execution of `npm run test:api`, 298 test cases passed cleanly and exactly 20 test cases were skipped across 2 test files:
+
+1. **`backend/api/tests/integration/concurrentIdempotency.test.ts` (8 skipped tests):**
+   - **Purpose:** Verifies thread-safety, distributed row locks (`FOR UPDATE`), and conflict resolution when 10+ concurrent requests attempt to create leads using identical idempotency keys.
+   - **Requirement:** Employs `describe.skipIf(!isRealPgTestMode())` from `testDb.ts`. Mandates a dedicated ephemeral database named `savelix_crm_auth_test`.
+   - **Reason for Skip:** These tests execute `TRUNCATE TABLE leads CASCADE;` before and after each run. To safeguard the pre-handover development database (`savelix_crm`) and prevent accidental destruction of system tables, the test suite refuses to run against standard developer databases.
+
+2. **`backend/api/tests/integration/keyRotation.test.ts` (12 skipped tests):**
+   - **Purpose:** Verifies cryptographic key re-encryption, re-wrapping historical encrypted patient notes from retired key IDs to active key IDs.
+   - **Requirement:** Mandates a dedicated ephemeral database with custom key ring fixtures.
+   - **Reason for Skip:** Like `concurrentIdempotency.test.ts`, this suite executes bulk table truncations on `savelix_crm_auth_test`.
+
+**Handover Guidance for Infrastructure Team:**
+When provisioning CI/CD or server staging pipelines, provide an isolated PostgreSQL test database (`savelix_crm_auth_test`) with `SAVELIX_REAL_PG_DB=savelix_crm_auth_test npm run test:api` to execute these remaining 20 concurrency and re-encryption tests.
