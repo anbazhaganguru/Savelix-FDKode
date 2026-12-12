@@ -5,5 +5,16 @@ export type {
   AnalyticsSourceItem,
   AnalyticsOverviewResponse,
   OAuthUrlResponse,
-  SyncResult
+  SyncResult,
+  SocialCsvPlatform,
+  CsvImportMode,
+  SocialCsvImportRequest,
+  SocialCsvImportHistoryItem,
+  SocialCsvImportResponse,
+  InstagramPostSnapshotItem,
+  InstagramAnalyticsReport,
+  YouTubeDailyViewItem,
+  YouTubePeriodTotalsItem,
+  YouTubeVideoMetricItem,
+  YouTubeAnalyticsReport
 } from '@savelix/shared-types';

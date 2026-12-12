@@ -1,10 +1,31 @@
 import crypto from 'node:crypto';
-import { getPool } from '../db/pool.js';
+import type pg from 'pg';
+import { getPool, withTransaction } from '../db/pool.js';
 import { getConfig } from '../config/env.js';
 import { encryptClinicalNotes, decryptClinicalNotes } from '../crypto/encryption.js';
+import { sha256 } from '../crypto/tokens.js';
 import { AuditService } from './AuditService.js';
+import {
+  SocialCsvParserService,
+  INSTAGRAM_TARGET_ACCOUNT_ID,
+  INSTAGRAM_TARGET_USERNAME
+} from './SocialCsvParserService.js';
 import { AppError, UnauthorizedError } from '../errors/AppError.js';
-import type { AnalyticsSourceType, SyncHealth } from '@savelix/shared-types';
+import type {
+  AnalyticsSourceType,
+  CsvImportMode,
+  InstagramAnalyticsReport,
+  InstagramPostSnapshotItem,
+  MetricGranularity,
+  SocialCsvImportHistoryItem,
+  SocialCsvImportResponse,
+  SocialCsvPlatform,
+  SyncHealth,
+  YouTubeAnalyticsReport,
+  YouTubeDailyViewItem,
+  YouTubePeriodTotalsItem,
+  YouTubeVideoMetricItem
+} from '@savelix/shared-types';
 
 export interface AnalyticsSourceOverview {
   source_type: AnalyticsSourceType;
@@ -34,8 +55,9 @@ export class AnalyticsService {
     source_type: AnalyticsSourceType;
     display_name: string;
   }> = [
-    { source_type: 'meta_organic', display_name: 'Instagram & Facebook (Meta Graph API)' },
+    { source_type: 'meta_organic', display_name: 'Facebook & Legacy Meta (OAuth)' },
     { source_type: 'meta_ads', display_name: 'Meta Paid Ads (Campaign Attribution)' },
+    { source_type: 'instagram', display_name: 'Instagram Clinical Outreach (CSV)' },
     { source_type: 'youtube', display_name: 'YouTube Clinical Outreach & Analytics' },
     { source_type: 'ga4', display_name: 'Google Analytics 4 (Web Traffic)' }
   ];
@@ -150,14 +172,64 @@ export class AnalyticsService {
     throw new AppError(`Unsupported analytics platform: ${platform}`, 400, 'UNSUPPORTED_PLATFORM');
   }
 
+  private static async hasMigration004Schema(executor: pg.Pool | pg.PoolClient): Promise<boolean> {
+    const tableRes = await executor.query<{ table_name: string }>(
+      `SELECT table_name
+       FROM information_schema.tables
+       WHERE table_schema = 'public'
+         AND table_name = 'analytics_csv_imports'`
+    );
+    if (tableRes.rows.length === 0) {
+      return false;
+    }
+
+    const columnRes = await executor.query<{ column_name: string }>(
+      `SELECT column_name
+       FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND table_name = 'analytics_metric_records'
+         AND column_name = 'last_import_id'`
+    );
+    if (columnRes.rows.length === 0) {
+      return false;
+    }
+
+    try {
+      await executor.query(
+        `SELECT 'instagram'::analytics_source_type AS ig, 'period'::metric_granularity AS p`
+      );
+    } catch {
+      return false;
+    }
+
+    return true;
+  }
+
+  private static async assertMigration004Schema(): Promise<pg.Pool> {
+    const pool = getPool();
+    const ready = await this.hasMigration004Schema(pool);
+    if (!ready) {
+      throw new AppError(
+        'Social CSV analytics requires Migration 004 to be applied.',
+        503,
+        'MIGRATION_004_REQUIRED'
+      );
+    }
+    return pool;
+  }
+
   /**
    * Retrieves overview and sync status for all analytics channels.
    */
   public static async getOverview(): Promise<{ sources: AnalyticsSourceOverview[] }> {
     const pool = getPool();
+    const has004 = await this.hasMigration004Schema(pool);
+    const defaultSources = has004
+      ? this.DEFAULT_SOURCES
+      : this.DEFAULT_SOURCES.filter((def) => def.source_type !== 'instagram');
 
     // 1. Ensure source records exist in database
-    for (const def of this.DEFAULT_SOURCES) {
+    for (const def of defaultSources) {
       await pool.query(
         `INSERT INTO analytics_sources (source_type, display_name, is_enabled, sync_status)
          VALUES ($1, $2, FALSE, 'NOT_CONFIGURED')
@@ -199,21 +271,57 @@ export class AnalyticsService {
         [src.id]
       );
 
-      // Fetch summary metric values for this source
-      const metricsResult = await pool.query<{
-        metric_key: string;
-        total_value: string | number;
-      }>(
-        `SELECT metric_key, SUM(metric_value) AS total_value
-         FROM analytics_metric_records
-         WHERE source_id = $1
-         GROUP BY metric_key`,
-        [src.id]
-      );
-
+      // Fetch summary metric values for this source without double-counting snapshots or granularities
       const metricsSummary: Record<string, number> = {};
-      for (const m of metricsResult.rows) {
-        metricsSummary[m.metric_key] = Number(m.total_value);
+      if (has004 && src.source_type === 'instagram') {
+        const snapRes = await pool.query<{ metric_key: string; total_value: string | number }>(
+          `SELECT metric_key, SUM(metric_value) AS total_value
+           FROM analytics_metric_records
+           WHERE source_id = $1
+             AND last_import_id IS NOT NULL
+             AND granularity = 'lifetime'
+             AND reporting_period_start = (
+               SELECT MAX(reporting_period_start)
+               FROM analytics_metric_records
+               WHERE source_id = $1 AND last_import_id IS NOT NULL AND granularity = 'lifetime'
+             )
+           GROUP BY metric_key`,
+          [src.id]
+        );
+        for (const m of snapRes.rows) {
+          metricsSummary[m.metric_key] = Number(m.total_value);
+        }
+      } else if (has004 && src.source_type === 'youtube') {
+        const ytDailyRes = await pool.query<{
+          metric_value: string | number;
+          dimensions: Record<string, unknown>;
+        }>(
+          `SELECT metric_value, dimensions
+           FROM analytics_metric_records
+           WHERE source_id = $1
+             AND last_import_id IS NOT NULL
+             AND granularity = 'daily'
+             AND metric_key = 'views'`,
+          [src.id]
+        );
+        const channelRows = ytDailyRes.rows.filter((r) => r.dimensions?.scope === 'channel_total');
+        if (channelRows.length > 0) {
+          metricsSummary['views'] = channelRows.reduce((sum, r) => sum + Number(r.metric_value), 0);
+        }
+      } else {
+        const metricsResult = await pool.query<{
+          metric_key: string;
+          total_value: string | number;
+        }>(
+          `SELECT metric_key, SUM(metric_value) AS total_value
+           FROM analytics_metric_records
+           WHERE source_id = $1
+           GROUP BY metric_key`,
+          [src.id]
+        );
+        for (const m of metricsResult.rows) {
+          metricsSummary[m.metric_key] = Number(m.total_value);
+        }
       }
 
       const latestSync = syncResult.rows[0];
@@ -593,6 +701,906 @@ export class AnalyticsService {
       status: syncOutcome === 'SUCCESS' ? 'HEALTHY' : syncOutcome === 'PARTIAL' ? 'DEGRADED' : 'ERROR',
       recordsIngested,
       message: errorMessage || `Successfully synchronized ${sourceType} metrics.`
+    };
+  }
+
+  private static toIsoDate(value: Date | string | null | undefined): string | null {
+    if (!value) return null;
+    if (typeof value === 'string') {
+      return value.slice(0, 10);
+    }
+    const y = value.getFullYear();
+    const m = String(value.getMonth() + 1).padStart(2, '0');
+    const d = String(value.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  private static canonicalDimensionsHash(identity: Record<string, string>): string {
+    const namespaced: Record<string, string> = {
+      ingestion_origin: 'csv',
+      ...identity
+    };
+    const sorted = Object.keys(namespaced)
+      .sort()
+      .reduce<Record<string, string>>((acc, key) => {
+        acc[key] = namespaced[key];
+        return acc;
+      }, {});
+    return sha256(JSON.stringify(sorted));
+  }
+
+  private static async ensureSourceId(
+    client: pg.PoolClient | pg.Pool,
+    sourceType: SocialCsvPlatform
+  ): Promise<string> {
+    const def = this.DEFAULT_SOURCES.find((d) => d.source_type === sourceType);
+    const displayName = def?.display_name || sourceType;
+    await client.query(
+      `INSERT INTO analytics_sources (source_type, display_name, is_enabled, sync_status)
+       VALUES ($1, $2, FALSE, 'NOT_CONFIGURED')
+       ON CONFLICT (source_type) DO NOTHING`,
+      [sourceType, displayName]
+    );
+    const res = await client.query<{ id: string }>(
+      'SELECT id FROM analytics_sources WHERE source_type = $1',
+      [sourceType]
+    );
+    if (!res.rows[0]) {
+      throw new AppError(`Analytics source '${sourceType}' could not be initialized.`, 500, 'SOURCE_INIT_FAILED');
+    }
+    return res.rows[0].id;
+  }
+
+  private static async upsertMetricRecord(
+    client: pg.PoolClient,
+    params: {
+      sourceId: string;
+      metricKey: string;
+      metricValue: number;
+      dimensions: Record<string, unknown>;
+      dimensionsHash: string;
+      periodStart: string;
+      periodEnd: string;
+      granularity: MetricGranularity;
+      importId: string;
+    }
+  ): Promise<void> {
+    const result = await client.query<{ last_import_id: string | null }>(
+      `INSERT INTO analytics_metric_records (
+         source_id, metric_key, metric_value, dimensions, dimensions_hash,
+         reporting_period_start, reporting_period_end, granularity, synced_at, last_import_id
+       )
+       VALUES ($1, $2, $3, $4::jsonb, $5, $6::date, $7::date, $8, CURRENT_TIMESTAMP, $9)
+       ON CONFLICT (source_id, metric_key, reporting_period_start, reporting_period_end, granularity, dimensions_hash)
+       DO UPDATE SET
+         metric_value = EXCLUDED.metric_value,
+         dimensions = EXCLUDED.dimensions,
+         synced_at = CURRENT_TIMESTAMP,
+         last_import_id = EXCLUDED.last_import_id
+       WHERE analytics_metric_records.last_import_id IS NOT NULL
+       RETURNING last_import_id`,
+      [
+        params.sourceId,
+        params.metricKey,
+        params.metricValue,
+        JSON.stringify({ ingestion_origin: 'csv', ...params.dimensions }),
+        params.dimensionsHash,
+        params.periodStart,
+        params.periodEnd,
+        params.granularity,
+        params.importId
+      ]
+    );
+
+    if (result.rows.length === 0 || result.rows[0].last_import_id !== params.importId) {
+      throw new AppError(
+        'Cannot overwrite an existing API-originated analytics record during CSV import.',
+        409,
+        'ANALYTICS_OWNERSHIP_CONFLICT'
+      );
+    }
+  }
+
+  public static async importSocialCsv(
+    platform: SocialCsvPlatform,
+    userId: string,
+    payload: {
+      fileName: string;
+      fileBuffer: Buffer;
+      mode: CsvImportMode;
+      snapshotDate?: string;
+    }
+  ): Promise<SocialCsvImportResponse> {
+    await this.assertMigration004Schema();
+
+    const fileSha256 = crypto.createHash('sha256').update(payload.fileBuffer).digest('hex');
+    const fileSizeBytes = payload.fileBuffer.length;
+
+    if (platform === 'instagram') {
+      const parsed = SocialCsvParserService.parseInstagramCsv(
+        payload.fileBuffer,
+        payload.fileName,
+        payload.snapshotDate
+      );
+
+      const response = await withTransaction(async (client) => {
+        const sourceId = await this.ensureSourceId(client, 'instagram');
+
+        const dupRes = await client.query<{ id: string; created_at: Date }>(
+          `SELECT id, created_at
+           FROM analytics_csv_imports
+           WHERE source_id = $1
+             AND file_sha256 = $2
+             AND snapshot_date = $3::date
+             AND status IN ('SUCCESS', 'PARTIAL')
+           ORDER BY created_at DESC
+           LIMIT 1`,
+          [sourceId, fileSha256, parsed.snapshotDate]
+        );
+
+        if (dupRes.rows.length > 0 && payload.mode !== 'replace') {
+          throw new AppError(
+            `This exact Instagram CSV file was already imported for snapshot date ${parsed.snapshotDate}. Enable 'Replace existing snapshot' to re-import.`,
+            409,
+            'DUPLICATE_CSV_IMPORT'
+          );
+        }
+
+        const importInsert = await client.query<{ id: string }>(
+          `INSERT INTO analytics_csv_imports (
+             source_id, uploaded_by, file_name, file_size_bytes, file_sha256,
+             import_mode, status, snapshot_date, reporting_period_start, reporting_period_end,
+             rows_total, rows_imported, rows_ignored, records_upserted, metadata
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, 'SUCCESS', $7::date, $8::date, $9::date, $10, $11, $12, 0, $13::jsonb)
+           RETURNING id`,
+          [
+            sourceId,
+            userId,
+            payload.fileName,
+            fileSizeBytes,
+            fileSha256,
+            payload.mode,
+            parsed.snapshotDate,
+            parsed.reportingPeriodStart,
+            parsed.reportingPeriodEnd,
+            parsed.rowsTotal,
+            parsed.rowsImported,
+            parsed.rowsIgnored,
+            JSON.stringify({
+              account_id: INSTAGRAM_TARGET_ACCOUNT_ID,
+              account_username: INSTAGRAM_TARGET_USERNAME,
+              ignored_account_ids: parsed.ignoredAccountIds,
+              warnings: parsed.warnings
+            })
+          ]
+        );
+        const importId = importInsert.rows[0].id;
+
+        if (payload.mode === 'replace') {
+          await client.query(
+            `DELETE FROM analytics_metric_records
+             WHERE source_id = $1
+               AND last_import_id IS NOT NULL
+               AND granularity = 'lifetime'
+               AND reporting_period_start = $2::date
+               AND reporting_period_end = $2::date`,
+            [sourceId, parsed.snapshotDate]
+          );
+        }
+
+        let recordsUpserted = 0;
+        for (const post of parsed.posts) {
+          const dimensionsHash = this.canonicalDimensionsHash({
+            account_id: post.accountId,
+            post_id: post.postId
+          });
+          const dimensions = {
+            scope: 'post_lifetime',
+            account_id: post.accountId,
+            account_username: post.accountUsername,
+            account_name: post.accountName,
+            post_id: post.postId,
+            post_type: post.postType,
+            publish_time: post.publishTime,
+            duration_sec: post.durationSec,
+            permalink: post.permalink,
+            description: post.description
+          };
+
+          const metricPairs: Array<[string, number]> = [
+            ['views', post.views],
+            ['reach', post.reach],
+            ['likes', post.likes],
+            ['shares', post.shares],
+            ['follows', post.follows],
+            ['comments', post.comments],
+            ['saves', post.saves]
+          ];
+
+          for (const [metricKey, metricValue] of metricPairs) {
+            await this.upsertMetricRecord(client, {
+              sourceId,
+              metricKey,
+              metricValue,
+              dimensions,
+              dimensionsHash,
+              periodStart: parsed.snapshotDate,
+              periodEnd: parsed.snapshotDate,
+              granularity: 'lifetime',
+              importId
+            });
+            recordsUpserted += 1;
+          }
+        }
+
+        await client.query(
+          'UPDATE analytics_csv_imports SET records_upserted = $1 WHERE id = $2',
+          [recordsUpserted, importId]
+        );
+
+        await client.query(
+          `UPDATE analytics_sources
+           SET is_enabled = TRUE, sync_status = 'HEALTHY', last_successful_sync_at = CURRENT_TIMESTAMP, error_details = NULL, updated_at = CURRENT_TIMESTAMP
+           WHERE id = $1`,
+          [sourceId]
+        );
+
+        await client.query(
+          `INSERT INTO analytics_sync_history (source_id, started_at, completed_at, status, records_ingested, error_log)
+           VALUES ($1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'SUCCESS', $2, NULL)`,
+          [sourceId, recordsUpserted]
+        );
+
+        return {
+          import_id: importId,
+          platform: 'instagram' as const,
+          file_name: payload.fileName,
+          import_mode: payload.mode,
+          snapshot_date: parsed.snapshotDate,
+          reporting_period_start: parsed.reportingPeriodStart,
+          reporting_period_end: parsed.reportingPeriodEnd,
+          daily_data_start: null,
+          daily_data_end: null,
+          rows_total: parsed.rowsTotal,
+          rows_imported: parsed.rowsImported,
+          rows_ignored: parsed.rowsIgnored,
+          records_upserted: recordsUpserted,
+          warnings: parsed.warnings
+        };
+      });
+
+      await AuditService.recordEvent({
+        actorType: 'admin_user',
+        actorId: userId,
+        action: 'analytics.csv_imported',
+        targetType: 'analytics_source',
+        targetId: 'instagram',
+        outcome: 'SUCCESS',
+        details: {
+          import_id: response.import_id,
+          import_mode: response.import_mode,
+          snapshot_date: response.snapshot_date,
+          rows_imported: response.rows_imported,
+          rows_ignored: response.rows_ignored,
+          records_upserted: response.records_upserted
+        }
+      });
+
+      return response;
+    }
+
+    // YouTube ZIP / CSV Import
+    const parsed = await SocialCsvParserService.parseYouTubeUpload(payload.fileBuffer, payload.fileName);
+
+    const response = await withTransaction(async (client) => {
+      const sourceId = await this.ensureSourceId(client, 'youtube');
+
+      const dupRes = await client.query<{ id: string }>(
+        `SELECT id
+         FROM analytics_csv_imports
+         WHERE source_id = $1
+           AND file_sha256 = $2
+           AND status IN ('SUCCESS', 'PARTIAL')
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [sourceId, fileSha256]
+      );
+
+      if (dupRes.rows.length > 0 && payload.mode !== 'replace') {
+        throw new AppError(
+          `This exact YouTube export file was already imported. Enable 'Replace existing period' if uploading a corrected export.`,
+          409,
+          'DUPLICATE_CSV_IMPORT'
+        );
+      }
+
+      const importInsert = await client.query<{ id: string }>(
+        `INSERT INTO analytics_csv_imports (
+           source_id, uploaded_by, file_name, file_size_bytes, file_sha256,
+           import_mode, status, snapshot_date, reporting_period_start, reporting_period_end,
+           daily_data_start, daily_data_end, rows_total, rows_imported, rows_ignored, records_upserted, metadata
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, 'SUCCESS', NULL, $7::date, $8::date, $9::date, $10::date, $11, $12, 0, 0, $13::jsonb)
+         RETURNING id`,
+        [
+          sourceId,
+          userId,
+          payload.fileName,
+          fileSizeBytes,
+          fileSha256,
+          payload.mode,
+          parsed.reportingPeriodStart,
+          parsed.reportingPeriodEnd,
+          parsed.dailyDataStart,
+          parsed.dailyDataEnd,
+          parsed.rowsTotal,
+          parsed.rowsImported,
+          JSON.stringify({
+            entries_processed: parsed.zipEntriesProcessed,
+            warnings: parsed.warnings
+          })
+        ]
+      );
+      const importId = importInsert.rows[0].id;
+
+      // Safe replacement: delete ONLY CSV-originated rows (last_import_id IS NOT NULL) within exact scope & range
+      if (payload.mode === 'replace') {
+        if (parsed.dailyDataStart && parsed.dailyDataEnd) {
+          await client.query(
+            `DELETE FROM analytics_metric_records
+             WHERE source_id = $1
+               AND last_import_id IS NOT NULL
+               AND granularity = 'daily'
+               AND reporting_period_start >= $2::date
+               AND reporting_period_end <= $3::date`,
+            [sourceId, parsed.dailyDataStart, parsed.dailyDataEnd]
+          );
+        }
+        if (parsed.reportingPeriodStart && parsed.reportingPeriodEnd && (parsed.periodTotal || parsed.videos.length > 0)) {
+          await client.query(
+            `DELETE FROM analytics_metric_records
+             WHERE source_id = $1
+               AND last_import_id IS NOT NULL
+               AND granularity = 'period'
+               AND reporting_period_start = $2::date
+               AND reporting_period_end = $3::date`,
+            [sourceId, parsed.reportingPeriodStart, parsed.reportingPeriodEnd]
+          );
+        }
+      }
+
+      let recordsUpserted = 0;
+      const channelDailyHash = this.canonicalDimensionsHash({ scope: 'channel_total' });
+      for (const day of parsed.dailyViews) {
+        await this.upsertMetricRecord(client, {
+          sourceId,
+          metricKey: 'views',
+          metricValue: day.views,
+          dimensions: { scope: 'channel_total' },
+          dimensionsHash: channelDailyHash,
+          periodStart: day.date,
+          periodEnd: day.date,
+          granularity: 'daily',
+          importId
+        });
+        recordsUpserted += 1;
+      }
+
+      if (parsed.periodTotal && parsed.reportingPeriodStart && parsed.reportingPeriodEnd) {
+        const periodHash = this.canonicalDimensionsHash({ scope: 'channel_period_total' });
+        const periodPairs: Array<[string, number]> = [
+          ['views', parsed.periodTotal.views],
+          ['watch_time_hours', parsed.periodTotal.watchTimeHours],
+          ['subscribers', parsed.periodTotal.subscribers],
+          ['thumbnail_impressions', parsed.periodTotal.thumbnailImpressions],
+          ['thumbnail_ctr_pct', parsed.periodTotal.thumbnailCtrPct]
+        ];
+        for (const [metricKey, metricValue] of periodPairs) {
+          await this.upsertMetricRecord(client, {
+            sourceId,
+            metricKey,
+            metricValue,
+            dimensions: { scope: 'channel_period_total' },
+            dimensionsHash: periodHash,
+            periodStart: parsed.reportingPeriodStart,
+            periodEnd: parsed.reportingPeriodEnd,
+            granularity: 'period',
+            importId
+          });
+          recordsUpserted += 1;
+        }
+      }
+
+      if (parsed.reportingPeriodStart && parsed.reportingPeriodEnd) {
+        for (const video of parsed.videos) {
+          const videoHash = this.canonicalDimensionsHash({ scope: 'video', video_id: video.videoId });
+          const videoDims = {
+            scope: 'video',
+            video_id: video.videoId,
+            video_title: video.videoTitle,
+            video_publish_time: video.videoPublishTime,
+            duration: video.duration
+          };
+          const videoPairs: Array<[string, number]> = [
+            ['views', video.views],
+            ['watch_time_hours', video.watchTimeHours],
+            ['subscribers', video.subscribers],
+            ['thumbnail_impressions', video.thumbnailImpressions],
+            ['thumbnail_ctr_pct', video.thumbnailCtrPct]
+          ];
+          for (const [metricKey, metricValue] of videoPairs) {
+            await this.upsertMetricRecord(client, {
+              sourceId,
+              metricKey,
+              metricValue,
+              dimensions: videoDims,
+              dimensionsHash: videoHash,
+              periodStart: parsed.reportingPeriodStart,
+              periodEnd: parsed.reportingPeriodEnd,
+              granularity: 'period',
+              importId
+            });
+            recordsUpserted += 1;
+          }
+        }
+      }
+
+      for (const vDay of parsed.videoDailyViews) {
+        const videoHash = this.canonicalDimensionsHash({ scope: 'video', video_id: vDay.videoId });
+        await this.upsertMetricRecord(client, {
+          sourceId,
+          metricKey: 'views',
+          metricValue: vDay.views,
+          dimensions: {
+            scope: 'video',
+            video_id: vDay.videoId,
+            video_title: vDay.videoTitle,
+            video_publish_time: vDay.videoPublishTime,
+            duration: vDay.duration
+          },
+          dimensionsHash: videoHash,
+          periodStart: vDay.date,
+          periodEnd: vDay.date,
+          granularity: 'daily',
+          importId
+        });
+        recordsUpserted += 1;
+      }
+
+      await client.query(
+        'UPDATE analytics_csv_imports SET records_upserted = $1 WHERE id = $2',
+        [recordsUpserted, importId]
+      );
+
+      await client.query(
+        `UPDATE analytics_sources
+         SET is_enabled = TRUE, sync_status = 'HEALTHY', last_successful_sync_at = CURRENT_TIMESTAMP, error_details = NULL, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $1`,
+        [sourceId]
+      );
+
+      await client.query(
+        `INSERT INTO analytics_sync_history (source_id, started_at, completed_at, status, records_ingested, error_log)
+         VALUES ($1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'SUCCESS', $2, NULL)`,
+        [sourceId, recordsUpserted]
+      );
+
+      return {
+        import_id: importId,
+        platform: 'youtube' as const,
+        file_name: payload.fileName,
+        import_mode: payload.mode,
+        snapshot_date: null,
+        reporting_period_start: parsed.reportingPeriodStart,
+        reporting_period_end: parsed.reportingPeriodEnd,
+        daily_data_start: parsed.dailyDataStart,
+        daily_data_end: parsed.dailyDataEnd,
+        rows_total: parsed.rowsTotal,
+        rows_imported: parsed.rowsImported,
+        rows_ignored: 0,
+        records_upserted: recordsUpserted,
+        warnings: parsed.warnings
+      };
+    });
+
+    await AuditService.recordEvent({
+      actorType: 'admin_user',
+      actorId: userId,
+      action: 'analytics.csv_imported',
+      targetType: 'analytics_source',
+      targetId: 'youtube',
+      outcome: 'SUCCESS',
+      details: {
+        import_id: response.import_id,
+        import_mode: response.import_mode,
+        reporting_period_start: response.reporting_period_start,
+        reporting_period_end: response.reporting_period_end,
+        daily_data_start: response.daily_data_start,
+        daily_data_end: response.daily_data_end,
+        records_upserted: response.records_upserted
+      }
+    });
+
+    return response;
+  }
+
+  private static async fetchCsvImportHistory(sourceId: string): Promise<SocialCsvImportHistoryItem[]> {
+    const pool = getPool();
+    const res = await pool.query<{
+      id: string;
+      file_name: string;
+      file_size_bytes: number;
+      import_mode: CsvImportMode;
+      status: string;
+      snapshot_date: Date | string | null;
+      reporting_period_start: Date | string | null;
+      reporting_period_end: Date | string | null;
+      daily_data_start: Date | string | null;
+      daily_data_end: Date | string | null;
+      rows_total: number;
+      rows_imported: number;
+      rows_ignored: number;
+      records_upserted: number;
+      metadata: Record<string, unknown>;
+      created_at: Date;
+    }>(
+      `SELECT id, file_name, file_size_bytes, import_mode, status,
+              snapshot_date,
+              reporting_period_start,
+              reporting_period_end,
+              daily_data_start,
+              daily_data_end,
+              rows_total, rows_imported, rows_ignored, records_upserted, metadata, created_at
+       FROM analytics_csv_imports
+       WHERE source_id = $1
+       ORDER BY created_at DESC
+       LIMIT 25`,
+      [sourceId]
+    );
+
+    return res.rows.map((r) => ({
+      id: r.id,
+      file_name: r.file_name,
+      file_size_bytes: r.file_size_bytes,
+      import_mode: r.import_mode,
+      status: r.status,
+      snapshot_date: this.toIsoDate(r.snapshot_date),
+      reporting_period_start: this.toIsoDate(r.reporting_period_start),
+      reporting_period_end: this.toIsoDate(r.reporting_period_end),
+      daily_data_start: this.toIsoDate(r.daily_data_start),
+      daily_data_end: this.toIsoDate(r.daily_data_end),
+      rows_total: r.rows_total,
+      rows_imported: r.rows_imported,
+      rows_ignored: r.rows_ignored,
+      records_upserted: r.records_upserted,
+      metadata: r.metadata || {},
+      created_at: new Date(r.created_at).toISOString()
+    }));
+  }
+
+  public static async getSocialReport(
+    platform: SocialCsvPlatform,
+    query: { snapshotDate?: string; startDate?: string; endDate?: string }
+  ): Promise<InstagramAnalyticsReport | YouTubeAnalyticsReport> {
+    const pool = await this.assertMigration004Schema();
+    const sourceId = await this.ensureSourceId(pool, platform);
+    const importHistory = await this.fetchCsvImportHistory(sourceId);
+
+    if (platform === 'instagram') {
+      const datesRes = await pool.query<{ snap_date: Date | string; last_import_id: string | null }>(
+        `SELECT reporting_period_start AS snap_date, last_import_id
+         FROM analytics_metric_records
+         WHERE source_id = $1 AND granularity = 'lifetime'
+         ORDER BY reporting_period_start DESC`,
+        [sourceId]
+      );
+      const seenDates = new Set<string>();
+      for (const r of datesRes.rows) {
+        if (!r.last_import_id) continue;
+        const d = this.toIsoDate(r.snap_date);
+        if (d) seenDates.add(d);
+      }
+      const availableSnapshotDates = [...seenDates].sort((a, b) => b.localeCompare(a));
+
+      const minDate = availableSnapshotDates[availableSnapshotDates.length - 1] ?? null;
+      const maxDate = availableSnapshotDates[0] ?? null;
+
+      let selectedSnapshotDate: string | null = query.snapshotDate ?? null;
+      let selectedRange: { start_date: string; end_date: string } | null = null;
+
+      if (query.startDate || query.endDate) {
+        const s = query.startDate || minDate || query.endDate!;
+        const e = query.endDate || maxDate || query.startDate!;
+        selectedRange = { start_date: s, end_date: e };
+        selectedSnapshotDate = null;
+      } else if (!selectedSnapshotDate) {
+        selectedSnapshotDate = maxDate;
+      }
+
+      if (!selectedSnapshotDate && !selectedRange) {
+        return {
+          platform: 'instagram',
+          account_id: INSTAGRAM_TARGET_ACCOUNT_ID,
+          account_username: INSTAGRAM_TARGET_USERNAME,
+          has_data: false,
+          selected_snapshot_date: null,
+          selected_range: null,
+          available_snapshot_dates: [],
+          available_range: { min_date: null, max_date: null },
+          snapshot_totals: null,
+          posts: [],
+          import_history: importHistory
+        };
+      }
+
+      const rowsRes = await pool.query<{
+        metric_key: string;
+        metric_value: string | number;
+        dimensions: Record<string, unknown>;
+        snap_date: Date | string;
+        last_import_id: string | null;
+      }>(
+        selectedSnapshotDate
+          ? `SELECT metric_key, metric_value, dimensions, reporting_period_start AS snap_date, last_import_id
+             FROM analytics_metric_records
+             WHERE source_id = $1
+               AND granularity = 'lifetime'
+               AND reporting_period_start = $2::date`
+          : `SELECT metric_key, metric_value, dimensions, reporting_period_start AS snap_date, last_import_id
+             FROM analytics_metric_records
+             WHERE source_id = $1
+               AND granularity = 'lifetime'
+               AND reporting_period_start >= $2::date
+               AND reporting_period_start <= $3::date
+             ORDER BY reporting_period_start DESC`,
+        selectedSnapshotDate
+          ? [sourceId, selectedSnapshotDate]
+          : [sourceId, selectedRange!.start_date, selectedRange!.end_date]
+      );
+
+      const postMap = new Map<string, InstagramPostSnapshotItem>();
+      for (const row of rowsRes.rows) {
+        if (!row.last_import_id) continue;
+        const dims = row.dimensions || {};
+        const postId = String(dims.post_id || '');
+        const snapDate = this.toIsoDate(row.snap_date) || '';
+        const mapKey = `${snapDate}::${postId}`;
+
+        if (!postMap.has(mapKey)) {
+          postMap.set(mapKey, {
+            post_id: postId,
+            account_id: String(dims.account_id || INSTAGRAM_TARGET_ACCOUNT_ID),
+            account_username: String(dims.account_username || INSTAGRAM_TARGET_USERNAME),
+            account_name: String(dims.account_name || ''),
+            description: String(dims.description || ''),
+            duration_sec: Number(dims.duration_sec || 0),
+            publish_time: String(dims.publish_time || ''),
+            permalink: String(dims.permalink || ''),
+            post_type: String(dims.post_type || ''),
+            snapshot_date: snapDate,
+            views: 0,
+            reach: 0,
+            likes: 0,
+            shares: 0,
+            follows: 0,
+            comments: 0,
+            saves: 0
+          });
+        }
+
+        const item = postMap.get(mapKey)!;
+        const val = Number(row.metric_value);
+        if (row.metric_key === 'views') item.views = val;
+        else if (row.metric_key === 'reach') item.reach = val;
+        else if (row.metric_key === 'likes') item.likes = val;
+        else if (row.metric_key === 'shares') item.shares = val;
+        else if (row.metric_key === 'follows') item.follows = val;
+        else if (row.metric_key === 'comments') item.comments = val;
+        else if (row.metric_key === 'saves') item.saves = val;
+      }
+
+      const posts = [...postMap.values()].sort((a, b) =>
+        b.snapshot_date.localeCompare(a.snapshot_date) || b.publish_time.localeCompare(a.publish_time)
+      );
+
+      const snapshotTotals =
+        posts.length > 0
+          ? posts.reduce(
+              (acc, p) => ({
+                views: acc.views + p.views,
+                reach: acc.reach + p.reach,
+                likes: acc.likes + p.likes,
+                shares: acc.shares + p.shares,
+                follows: acc.follows + p.follows,
+                comments: acc.comments + p.comments,
+                saves: acc.saves + p.saves,
+                post_count: acc.post_count + 1
+              }),
+              { views: 0, reach: 0, likes: 0, shares: 0, follows: 0, comments: 0, saves: 0, post_count: 0 }
+            )
+          : null;
+
+      return {
+        platform: 'instagram',
+        account_id: INSTAGRAM_TARGET_ACCOUNT_ID,
+        account_username: INSTAGRAM_TARGET_USERNAME,
+        has_data: posts.length > 0,
+        selected_snapshot_date: selectedSnapshotDate,
+        selected_range: selectedRange,
+        available_snapshot_dates: availableSnapshotDates,
+        available_range: { min_date: minDate, max_date: maxDate },
+        snapshot_totals: snapshotTotals,
+        posts,
+        import_history: importHistory
+      };
+    }
+
+    // YouTube Historical Report (strictly CSV-owned records)
+    const rangeRes = await pool.query<{
+      p_start: Date | string;
+      p_end: Date | string;
+      last_import_id: string | null;
+    }>(
+      `SELECT reporting_period_start AS p_start, reporting_period_end AS p_end, last_import_id
+       FROM analytics_metric_records
+       WHERE source_id = $1 AND granularity IN ('daily', 'period')`,
+      [sourceId]
+    );
+    let minDate: string | null = null;
+    let maxDate: string | null = null;
+    for (const r of rangeRes.rows) {
+      if (!r.last_import_id) continue;
+      const s = this.toIsoDate(r.p_start);
+      const e = this.toIsoDate(r.p_end);
+      if (s && (!minDate || s < minDate)) minDate = s;
+      if (e && (!maxDate || e > maxDate)) maxDate = e;
+    }
+
+    const startDate = query.startDate || minDate;
+    const endDate = query.endDate || maxDate;
+
+    if (!startDate || !endDate) {
+      return {
+        platform: 'youtube',
+        has_data: false,
+        selected_range: { start_date: query.startDate ?? null, end_date: query.endDate ?? null },
+        available_range: { min_date: null, max_date: null },
+        daily_views: [],
+        daily_summary: null,
+        period_totals: [],
+        videos: [],
+        import_history: importHistory
+      };
+    }
+
+    const dailyRes = await pool.query<{
+      date: Date | string;
+      metric_value: string | number;
+      dimensions: Record<string, unknown>;
+      last_import_id: string | null;
+    }>(
+      `SELECT reporting_period_start AS date, metric_value, dimensions, last_import_id
+       FROM analytics_metric_records
+       WHERE source_id = $1
+         AND granularity = 'daily'
+         AND metric_key = 'views'
+         AND reporting_period_start >= $2::date
+         AND reporting_period_start <= $3::date
+       ORDER BY reporting_period_start ASC`,
+      [sourceId, startDate, endDate]
+    );
+
+    const dailyViews: YouTubeDailyViewItem[] = [];
+    for (const row of dailyRes.rows) {
+      if (!row.last_import_id) continue;
+      const scope = row.dimensions?.scope;
+      if (scope === 'channel_total') {
+        const d = this.toIsoDate(row.date);
+        if (d) {
+          dailyViews.push({ date: d, views: Number(row.metric_value) });
+        }
+      }
+    }
+
+    const periodRes = await pool.query<{
+      p_start: Date | string;
+      p_end: Date | string;
+      metric_key: string;
+      metric_value: string | number;
+      dimensions: Record<string, unknown>;
+      last_import_id: string | null;
+    }>(
+      `SELECT reporting_period_start AS p_start,
+              reporting_period_end AS p_end,
+              metric_key, metric_value, dimensions, last_import_id
+       FROM analytics_metric_records
+       WHERE source_id = $1
+         AND granularity = 'period'
+         AND reporting_period_end >= $2::date
+         AND reporting_period_start <= $3::date
+       ORDER BY reporting_period_start DESC`,
+      [sourceId, startDate, endDate]
+    );
+
+    const periodMap = new Map<string, YouTubePeriodTotalsItem>();
+    const videoMap = new Map<string, YouTubeVideoMetricItem>();
+
+    for (const row of periodRes.rows) {
+      if (!row.last_import_id) continue;
+      const dims = row.dimensions || {};
+      const pStart = this.toIsoDate(row.p_start) || '';
+      const pEnd = this.toIsoDate(row.p_end) || '';
+      const val = Number(row.metric_value);
+
+      if (dims.scope === 'channel_period_total') {
+        const key = `${pStart}::${pEnd}`;
+        if (!periodMap.has(key)) {
+          periodMap.set(key, {
+            reporting_period_start: pStart,
+            reporting_period_end: pEnd,
+            views: 0,
+            watch_time_hours: 0,
+            subscribers: 0,
+            thumbnail_impressions: 0,
+            thumbnail_ctr_pct: 0
+          });
+        }
+        const entry = periodMap.get(key)!;
+        if (row.metric_key === 'views') entry.views = val;
+        else if (row.metric_key === 'watch_time_hours') entry.watch_time_hours = val;
+        else if (row.metric_key === 'subscribers') entry.subscribers = val;
+        else if (row.metric_key === 'thumbnail_impressions') entry.thumbnail_impressions = val;
+        else if (row.metric_key === 'thumbnail_ctr_pct') entry.thumbnail_ctr_pct = val;
+      } else if (dims.scope === 'video') {
+        const videoId = String(dims.video_id || '');
+        const key = `${pStart}::${pEnd}::${videoId}`;
+        if (!videoMap.has(key)) {
+          videoMap.set(key, {
+            video_id: videoId,
+            video_title: String(dims.video_title || ''),
+            video_publish_time: String(dims.video_publish_time || ''),
+            duration: String(dims.duration || ''),
+            reporting_period_start: pStart,
+            reporting_period_end: pEnd,
+            views: 0,
+            watch_time_hours: 0,
+            subscribers: 0,
+            thumbnail_impressions: 0,
+            thumbnail_ctr_pct: 0
+          });
+        }
+        const entry = videoMap.get(key)!;
+        if (row.metric_key === 'views') entry.views = val;
+        else if (row.metric_key === 'watch_time_hours') entry.watch_time_hours = val;
+        else if (row.metric_key === 'subscribers') entry.subscribers = val;
+        else if (row.metric_key === 'thumbnail_impressions') entry.thumbnail_impressions = val;
+        else if (row.metric_key === 'thumbnail_ctr_pct') entry.thumbnail_ctr_pct = val;
+      }
+    }
+
+    const periodTotals = [...periodMap.values()];
+    const videos = [...videoMap.values()];
+
+    const dailySummary =
+      dailyViews.length > 0
+        ? {
+            total_views: dailyViews.reduce((s, d) => s + d.views, 0),
+            day_count: dailyViews.length,
+            zero_view_days: dailyViews.filter((d) => d.views === 0).length
+          }
+        : null;
+
+    return {
+      platform: 'youtube',
+      has_data: dailyViews.length > 0 || periodTotals.length > 0 || videos.length > 0,
+      selected_range: { start_date: startDate, end_date: endDate },
+      available_range: { min_date: minDate, max_date: maxDate },
+      daily_views: dailyViews,
+      daily_summary: dailySummary,
+      period_totals: periodTotals,
+      videos,
+      import_history: importHistory
     };
   }
 }

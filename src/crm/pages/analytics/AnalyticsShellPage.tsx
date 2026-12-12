@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Globe, Video, Share2, ArrowRight, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Globe, Video, Share2, ArrowRight, RefreshCw, ShieldCheck, PauseCircle } from 'lucide-react';
 import { Card } from '../../components/ui/Card.js';
 import { Badge } from '../../components/ui/Badge.js';
 import { Button } from '../../components/ui/Button.js';
@@ -34,24 +34,24 @@ export const AnalyticsShellPage: React.FC = () => {
     loadOverview();
   }, []);
 
-  const metaSource = sources['meta_organic'];
+  const igSource = sources['instagram'];
   const ytSource = sources['youtube'];
 
-  const getSourceBadge = (source?: AnalyticsSourceItem) => {
+  const getCsvSourceBadge = (source?: AnalyticsSourceItem) => {
     if (!source || source.sync_status === 'NOT_CONFIGURED') {
-      return { text: 'Not Connected', variant: 'warning' as const, statusLabel: 'Pending Authorization' };
+      return { text: 'Awaiting CSV Import', variant: 'warning' as const, statusLabel: 'No Imports Yet' };
     }
     if (source.sync_status === 'HEALTHY') {
-      return { text: 'Connected & Active', variant: 'success' as const, statusLabel: 'Synchronized' };
+      return { text: 'Imported & Active', variant: 'success' as const, statusLabel: 'CSV Data Persisted' };
     }
     if (source.sync_status === 'DEGRADED') {
-      return { text: 'Rate Limited', variant: 'warning' as const, statusLabel: 'Degraded' };
+      return { text: 'Partial Import', variant: 'warning' as const, statusLabel: 'Partial' };
     }
-    return { text: 'Error / Expired', variant: 'danger' as const, statusLabel: 'Action Required' };
+    return { text: 'Import Error', variant: 'danger' as const, statusLabel: 'Action Required' };
   };
 
-  const metaInfo = getSourceBadge(metaSource);
-  const ytInfo = getSourceBadge(ytSource);
+  const igInfo = getCsvSourceBadge(igSource);
+  const ytInfo = getCsvSourceBadge(ytSource);
 
   const channels = [
     {
@@ -65,33 +65,50 @@ export const AnalyticsShellPage: React.FC = () => {
       statusVariant: 'success' as const,
       description: 'Authoritative lead volume, conversion ratios, and clinical service demand breakdown directly from PostgreSQL.',
       badgeText: 'Active Data',
-      actionText: 'View Consultation Analytics'
+      actionText: 'View Consultation Analytics',
+      onHold: false
     },
     {
       id: 'youtube',
       name: 'YouTube Analytics',
-      subtitle: 'Clinical Video Outreach & Channel Growth',
+      subtitle: 'CSV / ZIP Export Reporting',
       icon: Video,
       color: 'bg-rose-50 text-rose-600 border border-rose-200/80',
       to: '/crm/analytics/youtube',
       status: ytInfo.statusLabel,
       statusVariant: ytInfo.variant,
-      description: 'Video watch time, viewer retention, and clinical consultation referrals via Google Cloud YouTube APIs.',
+      description: 'Daily channel views, period totals, and video-level metrics imported from YouTube Studio ZIP/CSV exports and stored in PostgreSQL.',
       badgeText: ytInfo.text,
-      actionText: ytSource?.sync_status === 'HEALTHY' ? 'View Channel Analytics' : 'Connect / Inspect Specs'
+      actionText: ytSource?.sync_status === 'HEALTHY' ? 'View Channel Analytics' : 'Upload YouTube Export',
+      onHold: false
     },
     {
       id: 'instagram',
-      name: 'Instagram & Facebook Analytics',
-      subtitle: 'Social Patient Outreach & Community Engagement',
+      name: 'Instagram Analytics',
+      subtitle: '@manasu_mukkiyam CSV Snapshots',
       icon: Share2,
       color: 'bg-pink-50 text-pink-600 border border-pink-200/80',
       to: '/crm/analytics/instagram',
-      status: metaInfo.statusLabel,
-      statusVariant: metaInfo.variant,
-      description: 'Instagram Professional account reach, profile visits, bio link referrals, and Facebook Page post engagement.',
-      badgeText: metaInfo.text,
-      actionText: metaSource?.sync_status === 'HEALTHY' ? 'View Social Analytics' : 'Connect / Inspect Specs'
+      status: igInfo.statusLabel,
+      statusVariant: igInfo.variant,
+      description: 'Post-level lifetime views, reach, likes, shares, follows, comments, and saves imported via Meta CSV snapshots.',
+      badgeText: igInfo.text,
+      actionText: igSource?.sync_status === 'HEALTHY' ? 'View Instagram Snapshots' : 'Upload Instagram CSV',
+      onHold: false
+    },
+    {
+      id: 'facebook',
+      name: 'Facebook Analytics',
+      subtitle: 'Page Insights CSV Integration',
+      icon: PauseCircle,
+      color: 'bg-slate-100 text-slate-500 border border-slate-200/80',
+      to: null,
+      status: 'On Hold',
+      statusVariant: 'warning' as const,
+      description: 'Facebook CSV export integration is on hold pending inspection of the actual Facebook Page analytics CSV export.',
+      badgeText: 'On Hold',
+      actionText: 'Awaiting CSV Export',
+      onHold: true
     }
   ];
 
@@ -104,7 +121,7 @@ export const AnalyticsShellPage: React.FC = () => {
             Multi-Channel Analytics Hub
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Unified marketing telemetry, conversion intelligence, and platform channel reporting.
+            Unified marketing telemetry, CSV historical analytics, and platform channel reporting.
           </p>
         </div>
 
@@ -128,13 +145,13 @@ export const AnalyticsShellPage: React.FC = () => {
         <div className="text-xs sm:text-sm text-savelix-plum leading-relaxed">
           <p className="font-bold text-slate-900">Authoritative Data Integrity Standard</p>
           <p className="mt-1 text-slate-600 text-xs leading-relaxed">
-            Every displayed metric strictly identifies its authoritative source, reporting period, and sync timestamp. No synthetic or estimated values will be presented as live metrics prior to authorized official API integration.
+            Every displayed metric strictly identifies its authoritative source, reporting period or snapshot date, and PostgreSQL persistence timestamp. No synthetic or estimated values are fabricated.
           </p>
         </div>
       </div>
 
-      {/* Exactly 3 Channel Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      {/* Channel Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
         {channels.map((ch) => {
           const Icon = ch.icon;
 
@@ -142,12 +159,11 @@ export const AnalyticsShellPage: React.FC = () => {
             <Card
               key={ch.id}
               variant="elevated"
-              hover
+              hover={!ch.onHold}
               className="relative flex flex-col justify-between overflow-hidden border-slate-200/90"
             >
-              {/* Card Body */}
               <div>
-                <div className="flex items-start justify-between">
+                <div className="flex items-start justify-between gap-2">
                   <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${ch.color} shadow-2xs`}>
                     <Icon className="w-5 h-5" />
                   </div>
@@ -163,22 +179,27 @@ export const AnalyticsShellPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Card Footer / Action */}
-              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
+              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
                 <span className="text-[11px] text-slate-400 font-mono font-medium">
                   {ch.status}
                 </span>
 
-                <Link to={ch.to}>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="text-xs font-bold"
-                    rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
-                  >
+                {ch.to ? (
+                  <Link to={ch.to}>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="text-xs font-bold"
+                      rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
+                    >
+                      {ch.actionText}
+                    </Button>
+                  </Link>
+                ) : (
+                  <Button variant="outline" size="sm" disabled className="text-xs font-semibold">
                     {ch.actionText}
                   </Button>
-                </Link>
+                )}
               </div>
             </Card>
           );

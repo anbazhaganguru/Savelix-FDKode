@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
+import { requireRole } from '../middleware/authMiddleware.js';
 import { enforceCsrf } from '../middleware/csrf.js';
 import { CrmLeadController } from '../controllers/CrmLeadController.js';
 import { AnalyticsController } from '../controllers/AnalyticsController.js';
@@ -11,14 +12,21 @@ analyticsRouter.get('/website', CrmLeadController.getWebsiteAnalytics);
 // Unified Multi-Channel Analytics Overview & Health Status
 analyticsRouter.get('/overview', AnalyticsController.getOverview);
 
-// OAuth Authorization URL Generation (Meta & Google)
+// Social CSV/ZIP Import & Historical Reporting (Instagram & YouTube)
+analyticsRouter.post(
+  '/:platform/import',
+  requireRole('super_admin', 'admin'),
+  enforceCsrf,
+  express.raw({
+    type: ['application/octet-stream', 'text/csv', 'application/zip', 'application/x-zip-compressed'],
+    limit: '4mb'
+  }),
+  AnalyticsController.importCsv
+);
+analyticsRouter.get('/:platform/report', AnalyticsController.getSocialReport);
+
+// Shared OAuth & Sync Routes (Preserved for Meta Ads and legacy OAuth compatibility)
 analyticsRouter.get('/oauth/:platform/url', AnalyticsController.getOAuthUrl);
-
-// OAuth Provider Redirect Callback Handlers
 analyticsRouter.get('/oauth/:platform/callback', AnalyticsController.handleOAuthCallback);
-
-// Manual or Scheduled Metric Synchronization
 analyticsRouter.post('/:sourceType/sync', enforceCsrf, AnalyticsController.syncSource);
-
-// Disconnect Channel and Revoke Stored Credentials
 analyticsRouter.post('/:sourceType/disconnect', enforceCsrf, AnalyticsController.disconnectSource);

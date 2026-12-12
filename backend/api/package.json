@@ -27,9 +27,11 @@
     "@savelix/shared-types": "*",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
+    "csv-parse": "^7.0.3",
     "express": "^4.21.2",
     "helmet": "^8.0.0",
     "pg": "^8.13.1",
+    "yauzl": "^3.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -38,6 +40,7 @@
     "@types/express": "^5.0.0",
     "@types/pg": "^8.11.11",
     "@types/supertest": "^6.0.2",
+    "@types/yauzl": "^3.4.0",
     "pg-mem": "^3.0.4",
     "supertest": "^7.0.0",
     "tsx": "^4.19.2",

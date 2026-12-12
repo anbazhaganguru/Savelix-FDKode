@@ -3,8 +3,13 @@ import type { LeadStatus, LeadSource, ServiceOffering } from '../types/index.js'
 import type {
   AnalyticsSourceType,
   AnalyticsOverviewResponse,
+  CsvImportMode,
+  InstagramAnalyticsReport,
   OAuthUrlResponse,
-  SyncResult
+  SocialCsvImportResponse,
+  SocialCsvPlatform,
+  SyncResult,
+  YouTubeAnalyticsReport
 } from '../types/analytics.js';
 
 export type { LeadStatus, LeadSource, ServiceOffering };
@@ -255,6 +260,47 @@ export const leadService = {
     const res = await apiClient<{ success: boolean; data: { success: boolean; message: string } }>(`/api/v1/crm/analytics/${sourceType}/disconnect`, {
       method: 'POST'
     });
+    return res.data;
+  },
+
+  async importSocialAnalyticsCsv(
+    platform: SocialCsvPlatform,
+    file: File,
+    options?: { mode?: CsvImportMode; snapshotDate?: string }
+  ): Promise<SocialCsvImportResponse> {
+    const query = new URLSearchParams();
+    query.set('fileName', file.name);
+    if (options?.mode) query.set('mode', options.mode);
+    if (options?.snapshotDate) query.set('snapshotDate', options.snapshotDate);
+
+    const buffer = await file.arrayBuffer();
+    const res = await apiClient<{ success: boolean; data: SocialCsvImportResponse }>(
+      `/api/v1/crm/analytics/${platform}/import?${query.toString()}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/octet-stream'
+        },
+        body: buffer
+      }
+    );
+    return res.data;
+  },
+
+  async fetchSocialAnalyticsReport<T extends InstagramAnalyticsReport | YouTubeAnalyticsReport>(
+    platform: SocialCsvPlatform,
+    params?: { snapshotDate?: string; startDate?: string; endDate?: string }
+  ): Promise<T> {
+    const query = new URLSearchParams();
+    if (params?.snapshotDate) query.set('snapshotDate', params.snapshotDate);
+    if (params?.startDate) query.set('startDate', params.startDate);
+    if (params?.endDate) query.set('endDate', params.endDate);
+    const qs = query.toString() ? `?${query.toString()}` : '';
+
+    const res = await apiClient<{ success: boolean; data: T }>(
+      `/api/v1/crm/analytics/${platform}/report${qs}`,
+      { method: 'GET' }
+    );
     return res.data;
   },
 

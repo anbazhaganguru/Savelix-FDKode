@@ -1,120 +1,119 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Video,
   ArrowLeft,
-  ShieldAlert,
-  KeyRound,
-  Info,
+  Upload,
   RefreshCw,
-  ExternalLink,
-  Unlink,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Calendar,
+  FileArchive,
+  Info
 } from 'lucide-react';
 import { Card } from '../../components/ui/Card.js';
 import { Badge } from '../../components/ui/Badge.js';
 import { Button } from '../../components/ui/Button.js';
+import { EmptyState } from '../../components/ui/EmptyState.js';
 import { leadService } from '../../services/leadService.js';
-import type { AnalyticsSourceItem } from '../../types/analytics.js';
+import { useAuth } from '../../context/AuthContext.js';
+import type { YouTubeAnalyticsReport } from '../../types/analytics.js';
 
 export const YouTubeAnalyticsPage: React.FC = () => {
-  const [sourceData, setSourceData] = useState<AnalyticsSourceItem | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [actionMessage, setActionMessage] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
+  const { user } = useAuth();
+  const canUpload = user?.role === 'super_admin' || user?.role === 'admin';
 
-  const loadStatus = () => {
+  const [report, setReport] = useState<YouTubeAnalyticsReport | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [startDate, setStartDate] = useState<string>('');
+  const [endDate, setEndDate] = useState<string>('');
+  const [singleDay, setSingleDay] = useState<string>('');
+
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [replaceExisting, setReplaceExisting] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [feedback, setFeedback] = useState<{ text: string; type: 'success' | 'error' | 'info'; warnings?: string[] } | null>(null);
+
+  const loadReport = useCallback((filters?: { startDate?: string; endDate?: string }) => {
     setIsLoading(true);
     leadService
-      .fetchAnalyticsOverview()
-      .then((overview) => {
-        const ytSource = overview.sources.find((s) => s.source_type === 'youtube');
-        setSourceData(ytSource || null);
+      .fetchSocialAnalyticsReport<YouTubeAnalyticsReport>('youtube', filters)
+      .then((data) => {
+        setReport(data);
       })
-      .catch((err) => {
-        console.error('Failed to load YouTube analytics status', err);
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : 'Failed to load YouTube analytics report.';
+        setFeedback({ text: msg, type: 'error' });
       })
       .finally(() => {
         setIsLoading(false);
       });
-  };
-
-  useEffect(() => {
-    loadStatus();
   }, []);
 
-  const handleConnect = async () => {
-    setActionMessage(null);
-    try {
-      const res = await leadService.getOAuthUrl('google');
-      if (res.url) {
-        window.location.href = res.url;
-      } else {
-        setActionMessage({
-          text: 'Google OAuth credentials (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) are not configured in the server environment. Please contact the clinic administrator to configure OAuth authorization.',
-          type: 'info'
-        });
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Unable to initiate Google OAuth authorization.';
-      setActionMessage({ text: msg, type: 'error' });
+  useEffect(() => {
+    loadReport();
+  }, [loadReport]);
+
+  const handleApplyRange = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSingleDay('');
+    loadReport({
+      startDate: startDate || undefined,
+      endDate: endDate || undefined
+    });
+  };
+
+  const handleSingleDaySelect = (dateVal: string) => {
+    setSingleDay(dateVal);
+    if (dateVal) {
+      setStartDate(dateVal);
+      setEndDate(dateVal);
+      loadReport({ startDate: dateVal, endDate: dateVal });
     }
   };
 
-  const handleSync = async () => {
-    setIsSyncing(true);
-    setActionMessage(null);
-    try {
-      const res = await leadService.syncAnalyticsSource('youtube');
-      if (res.success) {
-        setActionMessage({ text: res.message, type: 'success' });
-      } else {
-        setActionMessage({ text: res.message, type: 'info' });
-      }
-      loadStatus();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Synchronization failed.';
-      setActionMessage({ text: msg, type: 'error' });
-    } finally {
-      setIsSyncing(false);
-    }
+  const handleShowAll = () => {
+    setSingleDay('');
+    setStartDate('');
+    setEndDate('');
+    loadReport();
   };
 
-  const handleDisconnect = async () => {
-    if (!window.confirm('Are you sure you want to disconnect YouTube? Stored credentials will be purged.')) {
+  const handleUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedFile) {
+      setFeedback({ text: 'Please select a YouTube Studio .zip archive or Totals.csv file first.', type: 'error' });
       return;
     }
-    setActionMessage(null);
+
+    setIsUploading(true);
+    setFeedback(null);
     try {
-      await leadService.disconnectAnalyticsSource('youtube');
-      setActionMessage({ text: 'YouTube channel successfully disconnected.', type: 'success' });
-      loadStatus();
+      const res = await leadService.importSocialAnalyticsCsv('youtube', selectedFile, {
+        mode: replaceExisting ? 'replace' : 'standard'
+      });
+      setFeedback({
+        text: `Imported ${res.rows_imported} row(s) (${res.records_upserted} metric records). Export period: ${res.reporting_period_start || '—'} to ${res.reporting_period_end || '—'}.`,
+        type: 'success',
+        warnings: res.warnings
+      });
+      setSelectedFile(null);
+      setReplaceExisting(false);
+      setSingleDay('');
+      setStartDate('');
+      setEndDate('');
+      loadReport();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to disconnect channel.';
-      setActionMessage({ text: msg, type: 'error' });
+      const msg = err instanceof Error ? err.message : 'Failed to import YouTube export.';
+      setFeedback({ text: msg, type: 'error' });
+    } finally {
+      setIsUploading(false);
     }
   };
-
-  const isConnected = sourceData?.sync_status === 'HEALTHY' && sourceData?.is_enabled;
-  const isError = sourceData?.sync_status === 'ERROR';
-  const isDegraded = sourceData?.sync_status === 'DEGRADED';
-
-  const oauthScopes = [
-    'https://www.googleapis.com/auth/youtube.readonly',
-    'https://www.googleapis.com/auth/yt-analytics.readonly'
-  ];
-
-  const plannedMetrics = [
-    { name: 'Clinical Video Impressions & Views', desc: 'Direct views across educational psychiatric and psychological explainers' },
-    { name: 'Audience Watch Time & Retention', desc: 'Average view duration indicating patient informational engagement' },
-    { name: 'Channel Subscriber Growth', desc: 'Net clinical community subscriber inflow' },
-    { name: 'Website Consultation Referral Clicks', desc: 'Traffic driven to savelixclinic.com from YouTube video descriptions and pinned comments' }
-  ];
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-fadeIn">
-      {/* Navigation Header */}
+      {/* Header */}
       <div>
         <div className="flex items-center gap-2 mb-1.5">
           <Link
@@ -124,6 +123,7 @@ export const YouTubeAnalyticsPage: React.FC = () => {
             <ArrowLeft className="w-3.5 h-3.5" /> Back to Analytics Hub
           </Link>
         </div>
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 flex items-center gap-2.5 tracking-tight">
@@ -133,25 +133,18 @@ export const YouTubeAnalyticsPage: React.FC = () => {
               YouTube Clinical Content Analytics
             </h2>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Clinical outreach analytics and patient engagement telemetry for YouTube channel.
+              YouTube Studio ZIP/CSV exports persisted in PostgreSQL (`Totals.csv`, `Table data.csv`, `Chart data.csv`).
             </p>
           </div>
 
           <div className="flex items-center gap-2.5">
-            {isConnected ? (
-              <Badge variant="success" dot>Connected & Active</Badge>
-            ) : isDegraded ? (
-              <Badge variant="warning" dot>Quota Reached / Degraded</Badge>
-            ) : isError ? (
-              <Badge variant="danger" dot>Token Expired / Error</Badge>
-            ) : (
-              <Badge variant="warning" dot>Pending Authorization</Badge>
-            )}
-
+            <Badge variant={report?.has_data ? 'success' : 'warning'} dot>
+              {report?.has_data ? 'CSV Data Persisted' : 'No Data Imported'}
+            </Badge>
             <Button
               variant="outline"
               size="sm"
-              onClick={loadStatus}
+              onClick={handleShowAll}
               isLoading={isLoading}
               leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
               className="text-xs font-semibold rounded-xl"
@@ -162,184 +155,346 @@ export const YouTubeAnalyticsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Action Message Alert */}
-      {actionMessage && (
+      {/* Feedback Banner */}
+      {feedback && (
         <div
           className={`rounded-2xl p-4 text-xs sm:text-sm flex items-start gap-3 shadow-2xs ${
-            actionMessage.type === 'success'
+            feedback.type === 'success'
               ? 'bg-emerald-50 border border-emerald-200 text-emerald-900'
-              : actionMessage.type === 'error'
+              : feedback.type === 'error'
               ? 'bg-rose-50 border border-rose-200 text-rose-900'
               : 'bg-blue-50 border border-blue-200 text-blue-900'
           }`}
         >
-          {actionMessage.type === 'success' ? (
+          {feedback.type === 'success' ? (
             <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5" />
           ) : (
             <AlertCircle className="w-5 h-5 text-rose-600 flex-shrink-0 mt-0.5" />
           )}
-          <span className="leading-relaxed font-medium">{actionMessage.text}</span>
+          <div className="space-y-1">
+            <p className="leading-relaxed font-medium">{feedback.text}</p>
+            {feedback.warnings && feedback.warnings.length > 0 && (
+              <ul className="list-disc list-inside text-xs opacity-90">
+                {feedback.warnings.map((w, idx) => (
+                  <li key={idx}>{w}</li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       )}
 
-      {/* Strict Anti-Synthetic Data Notice */}
-      <div className="bg-amber-50/90 border border-amber-200/80 rounded-2xl p-4 sm:p-5 flex items-start gap-3.5 shadow-2xs">
-        <ShieldAlert className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
-        <div className="text-xs sm:text-sm text-amber-900 leading-relaxed">
-          <p className="font-bold">Authoritative Data Standard</p>
-          <p className="mt-1 text-amber-800 text-xs leading-relaxed">
-            Per SAVELIX verified data policy, no estimated, synthetic, or placeholder viewer statistics will be displayed as live metrics until the official Google Cloud OAuth2 credential exchange is verified and active.
+      {/* Upload Card */}
+      <Card variant="elevated" className="border-slate-200/90">
+        <div className="pb-4 border-b border-slate-100">
+          <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+            <Upload className="w-4 h-4 text-savelix-purple" />
+            Import YouTube Studio Export (.zip or Totals.csv)
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Supports YouTube Studio ZIP exports containing <code className="font-mono">Totals.csv</code>, <code className="font-mono">Table data.csv</code>, and <code className="font-mono">Chart data.csv</code>. Zero-view days are preserved as 0.
           </p>
         </div>
-      </div>
 
-      {/* Main Content Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 space-y-6">
-          <Card variant="elevated" className="border-slate-200/90">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-              <div>
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
-                  <KeyRound className="w-4 h-4 text-savelix-purple" />
-                  Google Cloud OAuth 2.0 Authorization
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Official Google OAuth 2.0 authorization for YouTube Data & Analytics API access
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {isConnected ? (
-                  <>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleSync}
-                      isLoading={isSyncing}
-                      leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-                      className="font-semibold"
-                    >
-                      Sync Now
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleDisconnect}
-                      className="text-rose-600 hover:bg-rose-50 border-rose-200 font-semibold"
-                      leftIcon={<Unlink className="w-3.5 h-3.5" />}
-                    >
-                      Disconnect
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={handleConnect}
-                    rightIcon={<ExternalLink className="w-3.5 h-3.5" />}
-                    className="font-bold shadow-xs"
-                  >
-                    Connect with Google
-                  </Button>
-                )}
-              </div>
+        {canUpload ? (
+          <form onSubmit={handleUpload} className="mt-4 grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+            <div className="md:col-span-3">
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                YouTube Export File (.zip or .csv)
+              </label>
+              <input
+                type="file"
+                accept=".zip,.csv,application/zip,text/csv"
+                onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                className="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-savelix-lavender/70 file:text-savelix-plum hover:file:bg-savelix-lavender"
+              />
             </div>
 
-            <div className="mt-4 space-y-4 text-xs leading-relaxed text-slate-600">
-              <p>
-                To enable YouTube metrics, the SAVELIX clinic YouTube channel owner must authorize the application via Google Cloud Console OAuth 2.0.
-              </p>
-
-              <div>
-                <span className="font-bold text-slate-800 block mb-1.5">Required Google API Scopes:</span>
-                <div className="space-y-1.5 font-mono text-[11px]">
-                  {oauthScopes.map((scope) => (
-                    <div key={scope} className="bg-slate-50 px-3 py-2 rounded-xl border border-slate-200 text-slate-700">
-                      {scope}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <span className="font-bold text-slate-800 block mb-1.5">Required Server Environment Configuration:</span>
-                <pre className="bg-slate-900 text-slate-100 p-4 rounded-xl overflow-x-auto text-[11px] font-mono leading-relaxed border border-slate-800">
-{`GOOGLE_CLIENT_ID="<your-google-oauth-client-id>.apps.googleusercontent.com"
-GOOGLE_CLIENT_SECRET="<your-google-oauth-client-secret>"
-YOUTUBE_CHANNEL_ID="<your-youtube-channel-id>"`}
-                </pre>
-              </div>
-
-              <div className="pt-2 border-t border-slate-100">
-                <span className="font-bold text-slate-800 block mb-2">OAuth Authorization Protocol:</span>
-                <ol className="list-decimal list-inside space-y-1.5 text-slate-600 pl-1">
-                  <li>In Google Cloud Console, enable <strong className="text-slate-800">YouTube Data API v3</strong> and <strong className="text-slate-800">YouTube Analytics API</strong>.</li>
-                  <li>Configure OAuth Consent Screen and create Web Application credentials.</li>
-                  <li>Add authorized redirect URI: <code className="bg-slate-100 px-1.5 py-0.5 rounded font-mono text-[11px]">https://crm.savelixclinic.com/api/v1/crm/analytics/oauth/google/callback</code>.</li>
-                  <li>Click <strong className="text-slate-900">Connect with Google</strong> to grant read-only analytics access.</li>
-                </ol>
-              </div>
+            <div>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                isLoading={isUploading}
+                disabled={!selectedFile || isUploading}
+                leftIcon={<Upload className="w-3.5 h-3.5" />}
+                className="w-full font-bold"
+              >
+                {isUploading ? 'Importing...' : 'Upload & Import'}
+              </Button>
             </div>
-          </Card>
 
-          {/* Planned Telemetry Metrics */}
+            <div className="md:col-span-4 flex flex-wrap items-center justify-between gap-2 pt-1">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={replaceExisting}
+                  onChange={(e) => setReplaceExisting(e.target.checked)}
+                  className="rounded border-slate-300 text-savelix-purple focus:ring-savelix-purple"
+                />
+                <span>Replace overlapping CSV-imported dates/totals (corrected export)</span>
+              </label>
+              <span className="text-[11px] text-slate-400">
+                Missing dates outside Totals.csv are never generated automatically.
+              </span>
+            </div>
+          </form>
+        ) : (
+          <div className="mt-4 flex items-center gap-2 text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <Info className="w-4 h-4 text-slate-500 flex-shrink-0" />
+            <span>CSV/ZIP upload is restricted to Administrator roles (`super_admin` or `admin`). You can inspect persisted historical data below.</span>
+          </div>
+        )}
+      </Card>
+
+      {/* Historical Date & Date-Range Filters */}
+      <Card variant="elevated" className="border-slate-200/90">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-savelix-purple" />
+              Single Day Filter
+            </label>
+            <input
+              type="date"
+              value={singleDay}
+              onChange={(e) => handleSingleDaySelect(e.target.value)}
+              className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs text-slate-800"
+            />
+          </div>
+
+          <form onSubmit={handleApplyRange} className="flex flex-wrap items-end gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Start Date</label>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs text-slate-800"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">End Date</label>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs text-slate-800"
+              />
+            </div>
+            <Button type="submit" variant="secondary" size="sm" className="text-xs font-semibold">
+              Apply Range
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={handleShowAll} className="text-xs">
+              All Available History
+            </Button>
+          </form>
+        </div>
+
+        <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-4 text-[11px] text-slate-500">
+          <span>
+            <strong>Stored History Range:</strong>{' '}
+            {report?.available_range?.min_date && report?.available_range?.max_date
+              ? `${report.available_range.min_date} to ${report.available_range.max_date}`
+              : 'None'}
+          </span>
+          {report?.selected_range?.start_date && report?.selected_range?.end_date && (
+            <span>
+              <strong>Selected Filter:</strong> {report.selected_range.start_date} to {report.selected_range.end_date}
+            </span>
+          )}
+        </div>
+      </Card>
+
+      {/* Main Data Views */}
+      {!report?.has_data ? (
+        <EmptyState
+          icon={Video}
+          title="No YouTube Analytics for Selected Period"
+          description="No imported YouTube records exist in PostgreSQL for the requested date or range. Upload a YouTube Studio ZIP export or select a date within your stored history."
+        />
+      ) : (
+        <>
+          {/* Daily Summary Cards */}
+          {report.daily_summary && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <Card variant="elevated" className="p-4 border-slate-200/90">
+                <span className="text-[11px] font-semibold text-slate-500 block">Daily Views (Selected Range)</span>
+                <span className="text-2xl font-extrabold text-slate-900 mt-1 block font-mono">
+                  {report.daily_summary.total_views.toLocaleString('en-IN')}
+                </span>
+              </Card>
+              <Card variant="elevated" className="p-4 border-slate-200/90">
+                <span className="text-[11px] font-semibold text-slate-500 block">Days With Stored Records</span>
+                <span className="text-2xl font-extrabold text-slate-900 mt-1 block font-mono">
+                  {report.daily_summary.day_count}
+                </span>
+              </Card>
+              <Card variant="elevated" className="p-4 border-slate-200/90">
+                <span className="text-[11px] font-semibold text-slate-500 block">Zero-View Days (Actual 0s)</span>
+                <span className="text-2xl font-extrabold text-slate-900 mt-1 block font-mono">
+                  {report.daily_summary.zero_view_days}
+                </span>
+              </Card>
+            </div>
+          )}
+
+          {/* Period Totals from Table data.csv */}
+          {report.period_totals.length > 0 && (
+            <Card variant="elevated" className="border-slate-200/90">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 pb-3 border-b border-slate-100">
+                Export Period Aggregate Totals (`Table data.csv`)
+              </h3>
+              <div className="mt-4 overflow-x-auto">
+                <table className="min-w-full text-xs text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
+                      <th className="py-2 pr-4">Export Period</th>
+                      <th className="py-2 pr-4 text-right">Views</th>
+                      <th className="py-2 pr-4 text-right">Watch Time (hrs)</th>
+                      <th className="py-2 pr-4 text-right">Subscribers</th>
+                      <th className="py-2 pr-4 text-right">Thumbnail Impressions</th>
+                      <th className="py-2 text-right">Thumbnail CTR (%)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {report.period_totals.map((pt) => (
+                      <tr key={`${pt.reporting_period_start}-${pt.reporting_period_end}`}>
+                        <td className="py-2.5 pr-4 font-mono text-slate-700">
+                          {pt.reporting_period_start} to {pt.reporting_period_end}
+                        </td>
+                        <td className="py-2.5 pr-4 text-right font-mono font-bold">{pt.views}</td>
+                        <td className="py-2.5 pr-4 text-right font-mono">{pt.watch_time_hours}</td>
+                        <td className="py-2.5 pr-4 text-right font-mono">{pt.subscribers}</td>
+                        <td className="py-2.5 pr-4 text-right font-mono">{pt.thumbnail_impressions}</td>
+                        <td className="py-2.5 text-right font-mono">{pt.thumbnail_ctr_pct}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+
+          {/* Daily Views Breakdown from Totals.csv */}
           <Card variant="elevated" className="border-slate-200/90">
-            <h3 className="text-sm sm:text-base font-bold text-slate-900 pb-3.5 border-b border-slate-100">
-              Target Telemetry Schema (Live Data View)
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 pb-3 border-b border-slate-100">
+              Daily Views Breakdown (`Totals.csv`)
             </h3>
-            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {plannedMetrics.map((item) => (
-                <div key={item.name} className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70 shadow-2xs">
-                  <span className="text-xs font-bold text-slate-900 block">{item.name}</span>
-                  <span className="text-[11px] text-slate-500 mt-1 block leading-relaxed">{item.desc}</span>
-                </div>
-              ))}
-            </div>
+            {report.daily_views.length === 0 ? (
+              <p className="text-xs text-slate-500 mt-3">No daily rows stored for the selected date range.</p>
+            ) : (
+              <div className="mt-4 overflow-x-auto max-h-96">
+                <table className="min-w-full text-xs text-left">
+                  <thead className="sticky top-0 bg-white">
+                    <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
+                      <th className="py-2 pr-4">Date</th>
+                      <th className="py-2 text-right">Views</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {report.daily_views.map((day) => (
+                      <tr key={day.date} className="hover:bg-slate-50/70">
+                        <td className="py-2 pr-4 font-mono text-slate-700">{day.date}</td>
+                        <td className="py-2 text-right font-mono font-bold text-slate-900">{day.views}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </Card>
-        </div>
 
-        {/* Integration Summary Sidebar */}
-        <div className="space-y-4">
+          {/* Conditional Video-Level Breakdown */}
           <Card variant="elevated" className="border-slate-200/90">
-            <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-3.5">Connection Details</h4>
-            <div className="space-y-3.5 text-xs">
-              <div>
-                <span className="text-slate-400 block text-[11px] font-medium">Sync Health</span>
-                <span className="font-bold text-slate-900 block mt-0.5 font-mono">
-                  {sourceData?.sync_status || 'NOT_CONFIGURED'}
-                </span>
-              </div>
-              <div>
-                <span className="text-slate-400 block text-[11px] font-medium">API Provider</span>
-                <span className="font-semibold text-slate-800">Google APIs (YouTube v3)</span>
-              </div>
-              <div>
-                <span className="text-slate-400 block text-[11px] font-medium">Last Successful Sync</span>
-                <span className="font-mono text-[11px] text-slate-600 block mt-0.5">
-                  {sourceData?.last_successful_sync_at
-                    ? new Date(sourceData.last_successful_sync_at).toLocaleString('en-IN')
-                    : 'Not synced yet'}
-                </span>
-              </div>
-              <div>
-                <span className="text-slate-400 block text-[11px] font-medium">Attribution Tracking</span>
-                <span className="font-mono text-[11px] text-slate-700 bg-slate-100 px-2 py-0.5 rounded inline-block mt-0.5">
-                  utm_source=youtube
-                </span>
-              </div>
-            </div>
-          </Card>
-
-          <Card variant="muted" className="p-4 border-savelix-border/70">
-            <div className="flex items-start gap-2.5">
-              <Info className="w-4 h-4 text-savelix-purple flex-shrink-0 mt-0.5" />
-              <p className="text-xs text-savelix-plum leading-relaxed">
-                Consultation inquiries initiated by patients viewing clinical videos or clicking pinned YouTube links are automatically tagged and tracked via the central PostgreSQL leads engine.
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 pb-3 border-b border-slate-100">
+              Video-Level Metrics (`Table data.csv` / `Chart data.csv`)
+            </h3>
+            {report.videos.length === 0 ? (
+              <p className="text-xs text-slate-500 mt-3">
+                No individual video-level rows were present in the imported YouTube exports for this period.
               </p>
-            </div>
+            ) : (
+              <div className="mt-4 overflow-x-auto">
+                <table className="min-w-full text-xs text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
+                      <th className="py-2 pr-4">Video ID</th>
+                      <th className="py-2 pr-4">Title</th>
+                      <th className="py-2 pr-4">Published</th>
+                      <th className="py-2 pr-4 text-right">Views</th>
+                      <th className="py-2 pr-4 text-right">Watch Hrs</th>
+                      <th className="py-2 pr-4 text-right">Subscribers</th>
+                      <th className="py-2 text-right">CTR (%)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {report.videos.map((v) => (
+                      <tr key={`${v.reporting_period_start}-${v.video_id}`}>
+                        <td className="py-2 pr-4 font-mono text-slate-700">{v.video_id}</td>
+                        <td className="py-2 pr-4 font-medium text-slate-900">{v.video_title || '—'}</td>
+                        <td className="py-2 pr-4 font-mono text-slate-600">{v.video_publish_time || '—'}</td>
+                        <td className="py-2 pr-4 text-right font-mono font-bold">{v.views}</td>
+                        <td className="py-2 pr-4 text-right font-mono">{v.watch_time_hours}</td>
+                        <td className="py-2 pr-4 text-right font-mono">{v.subscribers}</td>
+                        <td className="py-2 text-right font-mono">{v.thumbnail_ctr_pct}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </Card>
-        </div>
-      </div>
+        </>
+      )}
+
+      {/* Import History */}
+      <Card variant="elevated" className="border-slate-200/90">
+        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
+          <FileArchive className="w-4 h-4 text-savelix-purple" />
+          YouTube Export Import History
+        </h3>
+        {!report?.import_history?.length ? (
+          <p className="text-xs text-slate-500 mt-3">No YouTube exports imported yet.</p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="min-w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
+                  <th className="py-2 pr-4">Imported At</th>
+                  <th className="py-2 pr-4">File Name</th>
+                  <th className="py-2 pr-4">Mode</th>
+                  <th className="py-2 pr-4">Export Window</th>
+                  <th className="py-2 pr-4">Daily Data Range</th>
+                  <th className="py-2 text-right">Records</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {report.import_history.map((imp) => (
+                  <tr key={imp.id}>
+                    <td className="py-2 pr-4 font-mono text-slate-600 whitespace-nowrap">
+                      {new Date(imp.created_at).toLocaleString('en-IN')}
+                    </td>
+                    <td className="py-2 pr-4 font-medium text-slate-800">{imp.file_name}</td>
+                    <td className="py-2 pr-4 font-mono">{imp.import_mode}</td>
+                    <td className="py-2 pr-4 font-mono whitespace-nowrap">
+                      {imp.reporting_period_start && imp.reporting_period_end
+                        ? `${imp.reporting_period_start} to ${imp.reporting_period_end}`
+                        : '—'}
+                    </td>
+                    <td className="py-2 pr-4 font-mono whitespace-nowrap">
+                      {imp.daily_data_start && imp.daily_data_end
+                        ? `${imp.daily_data_start} to ${imp.daily_data_end}`
+                        : '—'}
+                    </td>
+                    <td className="py-2 text-right font-mono">{imp.records_upserted}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
     </div>
   );
 };

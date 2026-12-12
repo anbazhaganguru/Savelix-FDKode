@@ -54,13 +54,14 @@ export async function assertAndCleanRealPgTestDb(pool: pg.Pool): Promise<void> {
        idempotency_keys,
        api_service_accounts,
        analytics_metric_records,
+       analytics_csv_imports,
        analytics_sync_history,
        users
      RESTART IDENTITY CASCADE`
   );
 }
 
-export function createTestDb(): { db: IMemoryDb; pool: pg.Pool } {
+export function createTestDb(options?: { skipMigration004?: boolean }): { db: IMemoryDb; pool: pg.Pool } {
   if (isRealPgTestMode()) {
     const config = getConfig();
     assertRealPgConnectionUrl(config.DATABASE_URL);
@@ -120,6 +121,16 @@ export function createTestDb(): { db: IMemoryDb; pool: pg.Pool } {
     const rawSql003 = fs.readFileSync(mig003Path, 'utf8');
     const cleanSql003 = rawSql003.replace(/\s+USING\s+[^;]+/gi, '');
     db.public.none(cleanSql003);
+  }
+
+  // Apply Migration 004 (social_csv_analytics_imports) unless explicitly testing pre-004 compatibility
+  const mig004Path = path.resolve(__dirname, '../../../../database/migrations/004_social_csv_analytics_imports.sql');
+  if (!options?.skipMigration004 && fs.existsSync(mig004Path)) {
+    const rawSql004 = fs.readFileSync(mig004Path, 'utf8');
+    const cleanSql004 = rawSql004
+      .replace(/ALTER TYPE\s+analytics_source_type\s+ADD VALUE[^;]*;/gi, "ALTER TYPE analytics_source_type ADD VALUE 'instagram';")
+      .replace(/ALTER TYPE\s+metric_granularity\s+ADD VALUE[^;]*;/gi, "ALTER TYPE metric_granularity ADD VALUE 'period';");
+    db.public.none(cleanSql004);
   }
 
   const adapter = db.adapters.createPg();

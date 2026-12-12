@@ -1,8 +1,15 @@
 import type { Request, Response, NextFunction } from 'express';
+import { z } from 'zod';
+import {
+  CsvImportModeSchema,
+  SocialCsvImportRequestSchema,
+  SocialCsvPlatformSchema,
+  type AnalyticsSourceType,
+  type CsvImportMode
+} from '@savelix/shared-types';
 import { AnalyticsService } from '../services/AnalyticsService.js';
 import { getConfig } from '../config/env.js';
-import { AppError, UnauthorizedError } from '../errors/AppError.js';
-import type { AnalyticsSourceType } from '@savelix/shared-types';
+import { AppError, UnauthorizedError, ValidationError } from '../errors/AppError.js';
 
 export class AnalyticsController {
   /**
@@ -130,6 +137,128 @@ export class AnalyticsController {
       res.status(200).json({
         success: true,
         data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/v1/crm/analytics/:platform/import
+   * Imports Instagram CSV or YouTube ZIP/CSV analytics into PostgreSQL.
+   * Restricted to super_admin and admin roles via route middleware.
+   */
+  public static async importCsv(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const platformParsed = SocialCsvPlatformSchema.safeParse(req.params.platform);
+      if (!platformParsed.success) {
+        throw new AppError(
+          `Unsupported CSV analytics platform '${req.params.platform}'. Supported platforms: instagram, youtube.`,
+          400,
+          'INVALID_PLATFORM'
+        );
+      }
+
+      if (!req.user) {
+        throw new UnauthorizedError('Authenticated staff session required.', 'UNAUTHORIZED');
+      }
+
+      let fileName: string;
+      let fileBuffer: Buffer;
+      let mode: CsvImportMode = 'standard';
+      let snapshotDate: string | undefined;
+
+      if (Buffer.isBuffer(req.body)) {
+        const rawName = String(req.query.fileName || req.header('x-file-name') || '').trim();
+        if (!rawName || rawName.length > 255) {
+          throw new ValidationError('Missing or invalid fileName parameter.');
+        }
+        const modeRaw = req.query.mode !== undefined ? String(req.query.mode) : 'standard';
+        const modeParsed = CsvImportModeSchema.safeParse(modeRaw);
+        if (!modeParsed.success) {
+          throw new ValidationError('Invalid import mode. Expected standard or replace.');
+        }
+        const snapRaw = req.query.snapshotDate ? String(req.query.snapshotDate).trim() : undefined;
+        if (snapRaw && !/^\d{4}-\d{2}-\d{2}$/.test(snapRaw)) {
+          throw new ValidationError('snapshotDate must be formatted as YYYY-MM-DD.');
+        }
+
+        fileName = rawName;
+        fileBuffer = req.body;
+        mode = modeParsed.data;
+        snapshotDate = snapRaw;
+      } else {
+        const parsed = SocialCsvImportRequestSchema.safeParse(req.body);
+        if (!parsed.success) {
+          throw new ValidationError('Validation error', parsed.error.format());
+        }
+        fileName = parsed.data.fileName;
+        fileBuffer = Buffer.from(parsed.data.contentBase64, 'base64');
+        mode = parsed.data.mode;
+        snapshotDate = parsed.data.snapshotDate;
+      }
+
+      const result = await AnalyticsService.importSocialCsv(platformParsed.data, req.user.id, {
+        fileName,
+        fileBuffer,
+        mode,
+        snapshotDate
+      });
+
+      res.status(201).json({
+        success: true,
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /api/v1/crm/analytics/:platform/report
+   * Returns persisted historical analytics and import history for Instagram or YouTube.
+   */
+  public static async getSocialReport(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const platformParsed = SocialCsvPlatformSchema.safeParse(req.params.platform);
+      if (!platformParsed.success) {
+        throw new AppError(
+          `Unsupported CSV analytics platform '${req.params.platform}'. Supported platforms: instagram, youtube.`,
+          400,
+          'INVALID_PLATFORM'
+        );
+      }
+
+      const QuerySchema = z.object({
+        snapshotDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'snapshotDate must be YYYY-MM-DD').optional(),
+        startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'startDate must be YYYY-MM-DD').optional(),
+        endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'endDate must be YYYY-MM-DD').optional()
+      });
+
+      const queryParsed = QuerySchema.safeParse({
+        snapshotDate: typeof req.query.snapshotDate === 'string' && req.query.snapshotDate ? req.query.snapshotDate : undefined,
+        startDate: typeof req.query.startDate === 'string' && req.query.startDate ? req.query.startDate : undefined,
+        endDate: typeof req.query.endDate === 'string' && req.query.endDate ? req.query.endDate : undefined
+      });
+
+      if (!queryParsed.success) {
+        throw new ValidationError('Invalid date filter query parameters.', queryParsed.error.format());
+      }
+
+      const { snapshotDate, startDate, endDate } = queryParsed.data;
+      if (startDate && endDate && startDate > endDate) {
+        throw new AppError('startDate cannot be after endDate.', 400, 'INVALID_DATE_RANGE');
+      }
+
+      const report = await AnalyticsService.getSocialReport(platformParsed.data, {
+        snapshotDate,
+        startDate,
+        endDate
+      });
+
+      res.status(200).json({
+        success: true,
+        data: report
       });
     } catch (error) {
       next(error);
