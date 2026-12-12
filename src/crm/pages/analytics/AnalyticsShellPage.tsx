@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Globe, Video, Share2, ArrowRight, RefreshCw, ShieldCheck, PauseCircle } from 'lucide-react';
+import { ArrowRight, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Card } from '../../components/ui/Card.js';
 import { Badge } from '../../components/ui/Badge.js';
 import { Button } from '../../components/ui/Button.js';
+import { PlatformAppIcon, type AnalyticsPlatformIconType } from '../../components/analytics/PlatformAppIcon.js';
 import { leadService } from '../../services/leadService.js';
 import type { AnalyticsSourceItem } from '../../types/analytics.js';
 
@@ -39,75 +40,95 @@ export const AnalyticsShellPage: React.FC = () => {
 
   const getCsvSourceBadge = (source?: AnalyticsSourceItem) => {
     if (!source || source.sync_status === 'NOT_CONFIGURED') {
-      return { text: 'Awaiting CSV Import', variant: 'warning' as const, statusLabel: 'No Imports Yet' };
+      return { text: 'Awaiting Report', variant: 'warning' as const, statusLabel: 'No Reports Uploaded' };
     }
     if (source.sync_status === 'HEALTHY') {
-      return { text: 'Imported & Active', variant: 'success' as const, statusLabel: 'CSV Data Persisted' };
+      return { text: 'Active', variant: 'success' as const, statusLabel: 'Report Saved' };
     }
     if (source.sync_status === 'DEGRADED') {
-      return { text: 'Partial Import', variant: 'warning' as const, statusLabel: 'Partial' };
+      return { text: 'Partial Report', variant: 'warning' as const, statusLabel: 'Partially Saved' };
     }
-    return { text: 'Import Error', variant: 'danger' as const, statusLabel: 'Action Required' };
+    return { text: 'Needs Attention', variant: 'danger' as const, statusLabel: 'Action Required' };
   };
 
   const igInfo = getCsvSourceBadge(igSource);
   const ytInfo = getCsvSourceBadge(ytSource);
 
-  const channels = [
+  const channels: Array<{
+    id: string;
+    platform: AnalyticsPlatformIconType;
+    name: string;
+    subtitle: string;
+    to: string | null;
+    status: string;
+    statusVariant: 'success' | 'warning' | 'danger';
+    description: string;
+    badgeText: string;
+    actionText: string;
+    onHold: boolean;
+    highlights?: Array<{ label: string; value: string }>;
+  }> = [
     {
       id: 'website',
+      platform: 'website',
       name: 'SAVELIX Website Analytics',
-      subtitle: 'Inbound Patient Consultation Telemetry',
-      icon: Globe,
-      color: 'bg-emerald-50 text-emerald-600 border border-emerald-200/80',
+      subtitle: 'Consultation Enquiries & Sources',
       to: '/crm/analytics/website',
-      status: 'Synchronized',
-      statusVariant: 'success' as const,
-      description: 'Authoritative lead volume, conversion ratios, and clinical service demand breakdown directly from PostgreSQL.',
+      status: 'Live Clinic Data',
+      statusVariant: 'success',
+      description: 'Real consultation enquiries, service interest, conversion rates, and enquiry sources from clinic records.',
       badgeText: 'Active Data',
-      actionText: 'View Consultation Analytics',
+      actionText: 'View Performance',
       onHold: false
     },
     {
       id: 'youtube',
+      platform: 'youtube',
       name: 'YouTube Analytics',
-      subtitle: 'CSV / ZIP Export Reporting',
-      icon: Video,
-      color: 'bg-rose-50 text-rose-600 border border-rose-200/80',
+      subtitle: 'Channel & Video Performance',
       to: '/crm/analytics/youtube',
       status: ytInfo.statusLabel,
       statusVariant: ytInfo.variant,
-      description: 'Daily channel views, period totals, and video-level metrics imported from YouTube Studio ZIP/CSV exports and stored in PostgreSQL.',
+      description: 'Daily channel views, reporting period summaries, and video metrics from YouTube Studio reports.',
       badgeText: ytInfo.text,
-      actionText: ytSource?.sync_status === 'HEALTHY' ? 'View Channel Analytics' : 'Upload YouTube Export',
-      onHold: false
+      actionText: ytSource?.sync_status === 'HEALTHY' ? 'View Insights' : 'Upload Report',
+      onHold: false,
+      highlights:
+        ytSource?.metrics_summary && typeof ytSource.metrics_summary.views === 'number'
+          ? [{ label: 'Reported Views', value: ytSource.metrics_summary.views.toLocaleString('en-IN') }]
+          : undefined
     },
     {
       id: 'instagram',
+      platform: 'instagram',
       name: 'Instagram Analytics',
-      subtitle: '@manasu_mukkiyam CSV Snapshots',
-      icon: Share2,
-      color: 'bg-pink-50 text-pink-600 border border-pink-200/80',
+      subtitle: '@manasu_mukkiyam Insights',
       to: '/crm/analytics/instagram',
       status: igInfo.statusLabel,
       statusVariant: igInfo.variant,
-      description: 'Post-level lifetime views, reach, likes, shares, follows, comments, and saves imported via Meta CSV snapshots.',
+      description: 'Post-level lifetime views, reach, likes, shares, follows, comments, and saves from uploaded reports.',
       badgeText: igInfo.text,
-      actionText: igSource?.sync_status === 'HEALTHY' ? 'View Instagram Snapshots' : 'Upload Instagram CSV',
-      onHold: false
+      actionText: igSource?.sync_status === 'HEALTHY' ? 'View Insights' : 'Upload Report',
+      onHold: false,
+      highlights:
+        igSource?.metrics_summary && typeof igSource.metrics_summary.views === 'number'
+          ? [
+              { label: 'Views', value: igSource.metrics_summary.views.toLocaleString('en-IN') },
+              { label: 'Likes', value: (igSource.metrics_summary.likes ?? 0).toLocaleString('en-IN') }
+            ]
+          : undefined
     },
     {
       id: 'facebook',
+      platform: 'facebook',
       name: 'Facebook Analytics',
-      subtitle: 'Page Insights CSV Integration',
-      icon: PauseCircle,
-      color: 'bg-slate-100 text-slate-500 border border-slate-200/80',
+      subtitle: 'Page Insights',
       to: null,
       status: 'On Hold',
-      statusVariant: 'warning' as const,
-      description: 'Facebook CSV export integration is on hold pending inspection of the actual Facebook Page analytics CSV export.',
+      statusVariant: 'warning',
+      description: 'Facebook Page insights will be enabled once your Facebook report export is ready for review.',
       badgeText: 'On Hold',
-      actionText: 'Awaiting CSV Export',
+      actionText: 'Awaiting Report',
       onHold: true
     }
   ];
@@ -118,10 +139,10 @@ export const AnalyticsShellPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-            Multi-Channel Analytics Hub
+            Clinic Analytics Hub
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Unified marketing telemetry, CSV historical analytics, and platform channel reporting.
+            Monitor consultation enquiries and social outreach across your clinic website and media channels.
           </p>
         </div>
 
@@ -131,79 +152,87 @@ export const AnalyticsShellPage: React.FC = () => {
           onClick={loadOverview}
           isLoading={isLoading}
           leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
-          className="text-xs font-semibold rounded-xl"
+          className="text-xs font-semibold rounded-xl w-full sm:w-auto justify-center min-h-[40px]"
         >
           Refresh Status
         </Button>
       </div>
 
-      {/* Engineering Policy Banner */}
+      {/* Verified Reporting Notice */}
       <div className="bg-gradient-to-r from-savelix-lilac/90 to-savelix-lavender/40 border border-savelix-border/80 rounded-2xl p-4 sm:p-5 flex items-start gap-3.5 shadow-2xs">
-        <div className="w-8 h-8 rounded-xl bg-savelix-lavender flex items-center justify-center text-savelix-purple flex-shrink-0 mt-0.5">
+        <div className="w-9 h-9 rounded-xl bg-savelix-lavender flex items-center justify-center text-savelix-purple flex-shrink-0 mt-0.5">
           <ShieldCheck className="w-4 h-4" />
         </div>
         <div className="text-xs sm:text-sm text-savelix-plum leading-relaxed">
-          <p className="font-bold text-slate-900">Authoritative Data Integrity Standard</p>
+          <p className="font-bold text-slate-900">Only Verified Data Is Shown</p>
           <p className="mt-1 text-slate-600 text-xs leading-relaxed">
-            Every displayed metric strictly identifies its authoritative source, reporting period or snapshot date, and PostgreSQL persistence timestamp. No synthetic or estimated values are fabricated.
+            Every figure reflects saved clinic records or uploaded channel reports with their exact reporting dates. No estimated or placeholder numbers are shown.
           </p>
         </div>
       </div>
 
       {/* Channel Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
-        {channels.map((ch) => {
-          const Icon = ch.icon;
-
-          return (
-            <Card
-              key={ch.id}
-              variant="elevated"
-              hover={!ch.onHold}
-              className="relative flex flex-col justify-between overflow-hidden border-slate-200/90"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${ch.color} shadow-2xs`}>
-                    <Icon className="w-5 h-5" />
-                  </div>
-                  <Badge variant={ch.statusVariant} dot>{ch.badgeText}</Badge>
-                </div>
-
-                <div className="mt-4">
-                  <h3 className="text-base font-bold text-slate-900 tracking-tight">{ch.name}</h3>
-                  <p className="text-xs font-semibold text-slate-400 mt-0.5">{ch.subtitle}</p>
-                  <p className="text-xs text-slate-600 mt-3 leading-relaxed">
-                    {ch.description}
-                  </p>
-                </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 sm:gap-6">
+        {channels.map((ch) => (
+          <Card
+            key={ch.id}
+            variant="elevated"
+            hover={!ch.onHold}
+            className="relative flex flex-col justify-between overflow-hidden border-slate-200/90"
+          >
+            <div>
+              <div className="flex items-start justify-between gap-2">
+                <PlatformAppIcon platform={ch.platform} size="md" />
+                <Badge variant={ch.statusVariant} dot>{ch.badgeText}</Badge>
               </div>
 
-              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
-                <span className="text-[11px] text-slate-400 font-mono font-medium">
-                  {ch.status}
-                </span>
+              <div className="mt-4">
+                <h3 className="text-base font-bold text-slate-900 tracking-tight">{ch.name}</h3>
+                <p className="text-xs font-semibold text-slate-500 mt-0.5">{ch.subtitle}</p>
+                <p className="text-xs text-slate-600 mt-3 leading-relaxed">
+                  {ch.description}
+                </p>
+              </div>
 
-                {ch.to ? (
-                  <Link to={ch.to}>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      className="text-xs font-bold"
-                      rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
+              {ch.highlights && ch.highlights.length > 0 && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {ch.highlights.map((item) => (
+                    <div
+                      key={item.label}
+                      className="px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs"
                     >
-                      {ch.actionText}
-                    </Button>
-                  </Link>
-                ) : (
-                  <Button variant="outline" size="sm" disabled className="text-xs font-semibold">
+                      <span className="text-slate-500 font-medium">{item.label}: </span>
+                      <span className="font-mono font-bold text-slate-900">{item.value}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="mt-6 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-500 font-medium">
+                {ch.status}
+              </span>
+
+              {ch.to ? (
+                <Link to={ch.to} className="inline-flex">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    className="text-xs font-bold min-h-[38px]"
+                    rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
+                  >
                     {ch.actionText}
                   </Button>
-                )}
-              </div>
-            </Card>
-          );
-        })}
+                </Link>
+              ) : (
+                <Button variant="outline" size="sm" disabled className="text-xs font-semibold min-h-[38px]">
+                  {ch.actionText}
+                </Button>
+              )}
+            </div>
+          </Card>
+        ))}
       </div>
     </div>
   );
