@@ -1,28 +1,20 @@
-name: Deploy SAVELIX to GitHub Pages
+name: SAVELIX CRM CI
 
 on:
   push:
     branches:
       - main
-  workflow_dispatch:
 
-# Sets minimum permissions required for GitHub Pages deployment via OIDC
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
-# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
-# Do not cancel in-progress runs to allow production deployments to complete.
 concurrency:
-  group: 'pages'
-  cancel-in-progress: false
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build-and-deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  ci:
+    name: Build, Lint & Test Verification
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -37,6 +29,12 @@ jobs:
       - name: Install dependencies (clean reproducible install)
         run: npm ci
 
+      - name: Build shared types package
+        run: npm run build:types
+
+      - name: Build backend API
+        run: npm run build:api
+
       - name: Run code lint check
         run: npx oxlint .
 
@@ -46,28 +44,8 @@ jobs:
       - name: Run lead attribution verification tests
         run: npm run test:attribution
 
-      - name: Configure GitHub Pages
-        id: pages
-        uses: actions/configure-pages@v5
+      - name: Run backend API unit and integration tests
+        run: npm run test:api
 
-      - name: Build production bundle
-        run: |
-          if [ -n "${{ vars.VITE_API_BASE_URL }}" ]; then
-            echo "Building with configured production VITE_API_BASE_URL"
-            npm run build
-          else
-            echo "VITE_API_BASE_URL not configured. Building static preview bundle for GitHub Pages"
-            npm run build:preview
-          fi
-        env:
-          VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-
-      - name: Upload GitHub Pages artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: './dist'
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Verify frontend Vite bundle build (preview mode)
+        run: npm run build:preview
