@@ -145,8 +145,8 @@ export interface InstagramPostSnapshotItem {
 
 export interface InstagramAnalyticsReport {
   platform: 'instagram';
-  account_id: '17841470976576240';
-  account_username: 'manasu_mukkiyam';
+  account_id: string;
+  account_username: string;
   has_data: boolean;
   selected_snapshot_date: string | null;
   selected_range: { start_date: string; end_date: string } | null;

@@ -3,8 +3,8 @@ import { parse as parseCsvSync } from 'csv-parse/sync';
 import yauzl from 'yauzl';
 import { AppError } from '../errors/AppError.js';
 
-export const INSTAGRAM_TARGET_ACCOUNT_ID = '17841470976576240';
-export const INSTAGRAM_TARGET_USERNAME = 'manasu_mukkiyam';
+export const INSTAGRAM_TARGET_ACCOUNT_ID = '17841475183576332';
+export const INSTAGRAM_TARGET_USERNAME = 'savelixhospital1826';
 
 export const MAX_UPLOAD_BYTES = 3 * 1024 * 1024; // 3 MB
 export const MAX_ZIP_ENTRIES = 10;

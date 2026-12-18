@@ -274,22 +274,31 @@ export class AnalyticsService {
       // Fetch summary metric values for this source without double-counting snapshots or granularities
       const metricsSummary: Record<string, number> = {};
       if (has004 && src.source_type === 'instagram') {
-        const snapRes = await pool.query<{ metric_key: string; total_value: string | number }>(
-          `SELECT metric_key, SUM(metric_value) AS total_value
+        const snapRes = await pool.query<{
+          metric_key: string;
+          metric_value: string | number;
+          dimensions: Record<string, unknown>;
+          reporting_period_start: Date | string;
+        }>(
+          `SELECT metric_key, metric_value, dimensions, reporting_period_start
            FROM analytics_metric_records
            WHERE source_id = $1
              AND last_import_id IS NOT NULL
-             AND granularity = 'lifetime'
-             AND reporting_period_start = (
-               SELECT MAX(reporting_period_start)
-               FROM analytics_metric_records
-               WHERE source_id = $1 AND last_import_id IS NOT NULL AND granularity = 'lifetime'
-             )
-           GROUP BY metric_key`,
+             AND granularity = 'lifetime'`,
           [src.id]
         );
-        for (const m of snapRes.rows) {
-          metricsSummary[m.metric_key] = Number(m.total_value);
+        const targetRows = snapRes.rows.filter(
+          (row) => String(row.dimensions?.account_id || '') === INSTAGRAM_TARGET_ACCOUNT_ID
+        );
+        const latestSnapshot = targetRows
+          .map((row) => this.toIsoDate(row.reporting_period_start))
+          .filter((date): date is string => Boolean(date))
+          .sort((a, b) => b.localeCompare(a))[0];
+        if (latestSnapshot) {
+          for (const row of targetRows) {
+            if (this.toIsoDate(row.reporting_period_start) !== latestSnapshot) continue;
+            metricsSummary[row.metric_key] = (metricsSummary[row.metric_key] || 0) + Number(row.metric_value);
+          }
         }
       } else if (has004 && src.source_type === 'youtube') {
         const ytDailyRes = await pool.query<{
@@ -832,10 +841,11 @@ export class AnalyticsService {
            WHERE source_id = $1
              AND file_sha256 = $2
              AND snapshot_date = $3::date
+             AND metadata->>'account_id' = $4
              AND status IN ('SUCCESS', 'PARTIAL')
            ORDER BY created_at DESC
            LIMIT 1`,
-          [sourceId, fileSha256, parsed.snapshotDate]
+          [sourceId, fileSha256, parsed.snapshotDate, INSTAGRAM_TARGET_ACCOUNT_ID]
         );
 
         if (dupRes.rows.length > 0 && payload.mode !== 'replace') {
@@ -884,8 +894,9 @@ export class AnalyticsService {
                AND last_import_id IS NOT NULL
                AND granularity = 'lifetime'
                AND reporting_period_start = $2::date
-               AND reporting_period_end = $2::date`,
-            [sourceId, parsed.snapshotDate]
+               AND reporting_period_end = $2::date
+               AND dimensions->>'account_id' = $3`,
+            [sourceId, parsed.snapshotDate, INSTAGRAM_TARGET_ACCOUNT_ID]
           );
         }
 
@@ -1225,7 +1236,7 @@ export class AnalyticsService {
     return response;
   }
 
-  private static async fetchCsvImportHistory(sourceId: string): Promise<SocialCsvImportHistoryItem[]> {
+  private static async fetchCsvImportHistory(sourceId: string, platform: SocialCsvPlatform): Promise<SocialCsvImportHistoryItem[]> {
     const pool = getPool();
     const res = await pool.query<{
       id: string;
@@ -1254,9 +1265,10 @@ export class AnalyticsService {
               rows_total, rows_imported, rows_ignored, records_upserted, metadata, created_at
        FROM analytics_csv_imports
        WHERE source_id = $1
+         AND ($2::text IS NULL OR metadata->>'account_id' = $2)
        ORDER BY created_at DESC
        LIMIT 25`,
-      [sourceId]
+      [sourceId, platform === 'instagram' ? INSTAGRAM_TARGET_ACCOUNT_ID : null]
     );
 
     return res.rows.map((r) => ({
@@ -1285,11 +1297,11 @@ export class AnalyticsService {
   ): Promise<InstagramAnalyticsReport | YouTubeAnalyticsReport> {
     const pool = await this.assertMigration004Schema();
     const sourceId = await this.ensureSourceId(pool, platform);
-    const importHistory = await this.fetchCsvImportHistory(sourceId);
+    const importHistory = await this.fetchCsvImportHistory(sourceId, platform);
 
     if (platform === 'instagram') {
-      const datesRes = await pool.query<{ snap_date: Date | string; last_import_id: string | null }>(
-        `SELECT reporting_period_start AS snap_date, last_import_id
+      const datesRes = await pool.query<{ snap_date: Date | string; last_import_id: string | null; dimensions: Record<string, unknown> }>(
+        `SELECT reporting_period_start AS snap_date, last_import_id, dimensions
          FROM analytics_metric_records
          WHERE source_id = $1 AND granularity = 'lifetime'
          ORDER BY reporting_period_start DESC`,
@@ -1298,6 +1310,7 @@ export class AnalyticsService {
       const seenDates = new Set<string>();
       for (const r of datesRes.rows) {
         if (!r.last_import_id) continue;
+        if (String(r.dimensions?.account_id || '') !== INSTAGRAM_TARGET_ACCOUNT_ID) continue;
         const d = this.toIsoDate(r.snap_date);
         if (d) seenDates.add(d);
       }
@@ -1363,6 +1376,7 @@ export class AnalyticsService {
       for (const row of rowsRes.rows) {
         if (!row.last_import_id) continue;
         const dims = row.dimensions || {};
+        if (String(dims.account_id || '') !== INSTAGRAM_TARGET_ACCOUNT_ID) continue;
         const postId = String(dims.post_id || '');
         const snapDate = this.toIsoDate(row.snap_date) || '';
         const mapKey = `${snapDate}::${postId}`;

@@ -214,7 +214,7 @@ export const InstagramAnalyticsPage: React.FC = () => {
             <PlatformAppIcon platform="instagram" size="sm" />
             <div>
               <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-                Instagram Analytics (@manasu_mukkiyam)
+                Instagram Analytics (@savelixhospital1826)
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
                 Post-level lifetime metrics for your verified clinic Instagram account.
@@ -278,7 +278,7 @@ export const InstagramAnalyticsPage: React.FC = () => {
               Upload Instagram Report (CSV)
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Only records for <strong>manasu_mukkiyam</strong> are imported; rows from other accounts are automatically skipped.
+              Only records for <strong>savelixhospital1826</strong> are imported; rows from other accounts are automatically skipped.
             </p>
           </div>
         </div>

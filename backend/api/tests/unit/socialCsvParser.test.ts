@@ -83,7 +83,7 @@ export const SAMPLE_INSTAGRAM_CSV = Buffer.concat([
 ]);
 
 describe('SocialCsvParserService', () => {
-  it('parses Instagram CSV with UTF-8 BOM, quoted multiline Tamil/emoji fields, and filters strictly to manasu_mukkiyam', () => {
+  it('parses Instagram CSV with UTF-8 BOM, quoted multiline Tamil/emoji fields, and filters strictly to savelixhospital1826', () => {
     const parsed = SocialCsvParserService.parseInstagramCsv(
       SAMPLE_INSTAGRAM_CSV,
       'Nov-12-2026_Dec-11-2026_1690198549430479.csv',
@@ -94,30 +94,44 @@ describe('SocialCsvParserService', () => {
     expect(parsed.reportingPeriodStart).toBe('2026-11-12');
     expect(parsed.reportingPeriodEnd).toBe('2026-12-11');
     expect(parsed.rowsTotal).toBe(3);
-    expect(parsed.rowsImported).toBe(1);
-    expect(parsed.rowsIgnored).toBe(2);
-    expect(parsed.ignoredAccountIds).toEqual(['17841475183576332']);
+    expect(parsed.rowsImported).toBe(2);
+    expect(parsed.rowsIgnored).toBe(1);
+    expect(parsed.ignoredAccountIds).toEqual(['17841470976576240']);
 
     const post = parsed.posts[0];
     expect(post.accountId).toBe(INSTAGRAM_TARGET_ACCOUNT_ID);
     expect(post.accountUsername).toBe(INSTAGRAM_TARGET_USERNAME);
-    expect(post.postId).toBe('18012537113990908');
-    expect(post.publishTime).toBe('2026-11-30 09:24');
-    expect(post.durationSec).toBe(49);
-    expect(post.views).toBe(1558);
-    expect(post.reach).toBe(1314);
-    expect(post.likes).toBe(23);
+    expect(post.postId).toBe('17974319361197394');
+    expect(post.publishTime).toBe('2026-12-03 02:26');
+    expect(post.durationSec).toBe(0);
+    expect(post.views).toBe(423);
+    expect(post.reach).toBe(170);
+    expect(post.likes).toBe(12);
     expect(post.shares).toBe(0);
     expect(post.follows).toBe(0);
     expect(post.comments).toBe(0);
-    expect(post.saves).toBe(0);
+    expect(post.saves).toBe(1);
+
+    const post2 = parsed.posts[1];
+    expect(post2.accountId).toBe(INSTAGRAM_TARGET_ACCOUNT_ID);
+    expect(post2.accountUsername).toBe(INSTAGRAM_TARGET_USERNAME);
+    expect(post2.postId).toBe('18082208771477747');
+    expect(post2.publishTime).toBe('2026-11-23 05:58');
+    expect(post2.durationSec).toBe(41);
+    expect(post2.views).toBe(426);
+    expect(post2.reach).toBe(299);
+    expect(post2.likes).toBe(8);
+    expect(post2.shares).toBe(3);
+    expect(post2.follows).toBe(0);
+    expect(post2.comments).toBe(0);
+    expect(post2.saves).toBe(0);
   });
 
-  it('rejects Instagram CSV if no rows belong to 17841470976576240', () => {
+  it('rejects Instagram CSV if no rows belong to 17841475183576332', () => {
     const otherOnly = Buffer.from(
       [
         '"Post ID","Account ID","Account username","Account name",Description,"Duration (sec)","Publish time",Permalink,"Post type","Data comment",Date,Views,Reach,Likes,Shares,Follows,Comments,Saves',
-        '17974319361197394,17841475183576332,savelixhospital1826,SAVELIX,"Test",0,"12/03/2026 02:26",https://www.instagram.com/p/Dge6aO8oMzC/,"IG carousel",,Lifetime,423,170,12,0,0,0,1'
+        '18012537113990908,17841470976576240,manasu_mukkiyam,"Dr.Jaya_Psychologist","Test",49,"11/30/2026 09:24",https://www.instagram.com/reel/DgX7im0OaKW/,"IG reel",,Lifetime,1558,1314,23,0,0,0,0'
       ].join('\n'),
       'utf8'
     );
@@ -131,7 +145,7 @@ describe('SocialCsvParserService', () => {
     const nonLifetime = Buffer.from(
       [
         '"Post ID","Account ID","Account username","Account name",Description,"Duration (sec)","Publish time",Permalink,"Post type","Data comment",Date,Views,Reach,Likes,Shares,Follows,Comments,Saves',
-        '18012537113990908,17841470976576240,manasu_mukkiyam,"Dr.Jaya","Desc",49,"11/30/2026 09:24",https://www.instagram.com/reel/DgX7im0OaKW/,"IG reel",,2026-11-30,1558,1314,23,0,0,0,0'
+        '17974319361197394,17841475183576332,savelixhospital1826,"SAVELIX","Desc",0,"12/03/2026 02:26",https://www.instagram.com/p/Dge6aO8oMzC/,"IG carousel",,2026-12-03,423,170,12,0,0,0,1'
       ].join('\n'),
       'utf8'
     );
@@ -247,7 +261,7 @@ describe('SocialCsvParserService', () => {
     const badMetric = Buffer.from(
       [
         '"Post ID","Account ID","Account username","Account name",Description,"Duration (sec)","Publish time",Permalink,"Post type","Data comment",Date,Views,Reach,Likes,Shares,Follows,Comments,Saves',
-        '18012537113990908,17841470976576240,manasu_mukkiyam,"Dr.Jaya","Desc",49,"11/30/2026 09:24",https://www.instagram.com/reel/DgX7im0OaKW/,"IG reel",,Lifetime,-5,1314,23,0,0,0,0'
+        '17974319361197394,17841475183576332,savelixhospital1826,"SAVELIX","Desc",0,"12/03/2026 02:26",https://www.instagram.com/p/Dge6aO8oMzC/,"IG carousel",,Lifetime,-5,170,12,0,0,0,1'
       ].join('\n'),
       'utf8'
     );

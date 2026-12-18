@@ -102,7 +102,7 @@ export const AnalyticsShellPage: React.FC = () => {
       id: 'instagram',
       platform: 'instagram',
       name: 'Instagram Analytics',
-      subtitle: '@manasu_mukkiyam Insights',
+      subtitle: '@savelixhospital1826 Insights',
       to: '/crm/analytics/instagram',
       status: igInfo.statusLabel,
       statusVariant: igInfo.variant,

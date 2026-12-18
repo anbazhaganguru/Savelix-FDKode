@@ -170,14 +170,15 @@ describe('Social Analytics CSV/ZIP Import & Historical Reporting Integration', (
       .send(SAMPLE_INSTAGRAM_CSV);
 
     expect(superUploadRes.status).toBe(201);
-    expect(superUploadRes.body.data.rows_imported).toBe(1);
+    expect(superUploadRes.body.data.rows_imported).toBe(2);
+    expect(superUploadRes.body.data.rows_ignored).toBe(1);
 
     // Failed import (invalid metric on row 2) rolls back completely with 0 rows added
     const badMultiRow = Buffer.from(
       [
         '"Post ID","Account ID","Account username","Account name",Description,"Duration (sec)","Publish time",Permalink,"Post type","Data comment",Date,Views,Reach,Likes,Shares,Follows,Comments,Saves',
-        '18012537113990908,17841470976576240,manasu_mukkiyam,"Dr.Jaya","Row 1",49,"11/30/2026 09:24",https://www.instagram.com/reel/DgX7im0OaKW/,"IG reel",,Lifetime,100,90,5,0,0,0,0',
-        '18012537113990909,17841470976576240,manasu_mukkiyam,"Dr.Jaya","Row 2",49,"11/30/2026 09:24",https://www.instagram.com/reel/DgX7im0OaKX/,"IG reel",,Lifetime,not_a_number,90,5,0,0,0,0'
+        '17974319361197394,17841475183576332,savelixhospital1826,"SAVELIX","Row 1",0,"12/03/2026 02:26",https://www.instagram.com/p/Dge6aO8oMzC/,"IG carousel",,Lifetime,100,90,5,0,0,0,0',
+        '18082208771477747,17841475183576332,savelixhospital1826,"SAVELIX","Row 2",41,"11/23/2026 05:58",https://www.instagram.com/reel/DgFhnN-AjWv/,"IG reel",,Lifetime,not_a_number,90,5,0,0,0,0'
       ].join('\n'),
       'utf8'
     );
@@ -196,7 +197,51 @@ describe('Social Analytics CSV/ZIP Import & Historical Reporting Integration', (
     expect(dec10Report.body.data.posts).toEqual([]);
   });
 
-  it('imports Instagram CSV strictly for manasu_mukkiyam, prevents duplicates, preserves multi-date snapshots, and scopes replacement', async () => {
+  it('imports Instagram CSV strictly for savelixhospital1826, prevents duplicates, preserves multi-date snapshots, and preserves historical manasu_mukkiyam records during replacement', async () => {
+    // Seed historical manasu_mukkiyam (17841470976576240) import & metric record on 2026-12-12
+    const igSourceRes = await pool.query<{ id: string }>(
+      `INSERT INTO analytics_sources (source_type, display_name, is_enabled, sync_status)
+       VALUES ('instagram', 'Instagram Clinical Outreach (CSV)', TRUE, 'HEALTHY')
+       ON CONFLICT (source_type) DO UPDATE SET display_name = EXCLUDED.display_name
+       RETURNING id`
+    );
+    const igSourceId = igSourceRes.rows[0].id;
+    const legacyImportRes = await pool.query<{ id: string }>(
+      `INSERT INTO analytics_csv_imports (
+         source_id, uploaded_by, file_name, file_size_bytes, file_sha256,
+         import_mode, status, snapshot_date, rows_total, rows_imported, rows_ignored, records_upserted, metadata
+       )
+       VALUES ($1, $2, 'legacy-manasu.csv', 256, $3, 'standard', 'SUCCESS', '2026-12-12', 1, 1, 0, 1, $4::jsonb)
+       RETURNING id`,
+      [
+        igSourceId,
+        ADMIN_ID,
+        sha256('legacy-manasu-import'),
+        JSON.stringify({ account_id: '17841470976576240', account_username: 'manasu_mukkiyam' })
+      ]
+    );
+    const legacyImportId = legacyImportRes.rows[0].id;
+    const legacyDimHash = sha256('account_id:17841470976576240|post_id:18012537113990908');
+    await pool.query(
+      `INSERT INTO analytics_metric_records (
+         source_id, metric_key, metric_value, dimensions, dimensions_hash,
+         reporting_period_start, reporting_period_end, granularity, last_import_id
+       )
+       VALUES ($1, 'views', 1558, $2::jsonb, $3, '2026-12-12', '2026-12-12', 'lifetime', $4)`,
+      [
+        igSourceId,
+        JSON.stringify({
+          ingestion_origin: 'csv',
+          scope: 'post_lifetime',
+          account_id: '17841470976576240',
+          account_username: 'manasu_mukkiyam',
+          post_id: '18012537113990908'
+        }),
+        legacyDimHash,
+        legacyImportId
+      ]
+    );
+
     const resDay1 = await request(app)
       .post('/api/v1/crm/analytics/instagram/import?fileName=Nov-12-2026_Dec-11-2026_1690198549430479.csv&snapshotDate=2026-12-11')
       .set('Cookie', [`savelix_session=${ADMIN_SESSION}`])
@@ -205,9 +250,9 @@ describe('Social Analytics CSV/ZIP Import & Historical Reporting Integration', (
       .send(SAMPLE_INSTAGRAM_CSV);
 
     expect(resDay1.status).toBe(201);
-    expect(resDay1.body.data.rows_imported).toBe(1);
-    expect(resDay1.body.data.rows_ignored).toBe(2);
-    expect(resDay1.body.data.records_upserted).toBe(7);
+    expect(resDay1.body.data.rows_imported).toBe(2);
+    expect(resDay1.body.data.rows_ignored).toBe(1);
+    expect(resDay1.body.data.records_upserted).toBe(14);
 
     // Same file on same snapshotDate rejected as duplicate
     const dupRes = await request(app)
@@ -224,7 +269,7 @@ describe('Social Analytics CSV/ZIP Import & Historical Reporting Integration', (
     const updatedCsv = Buffer.from(
       [
         '"Post ID","Account ID","Account username","Account name",Description,"Duration (sec)","Publish time",Permalink,"Post type","Data comment",Date,Views,Reach,Likes,Shares,Follows,Comments,Saves',
-        '18012537113990908,17841470976576240,manasu_mukkiyam,"Dr.Jaya_Psychologist","Updated",49,"11/30/2026 09:24",https://www.instagram.com/reel/DgX7im0OaKW/,"IG reel",,Lifetime,1800,1500,30,1,0,1,2'
+        '17974319361197394,17841475183576332,savelixhospital1826,"SAVELIX","Updated",0,"12/03/2026 02:26",https://www.instagram.com/p/Dge6aO8oMzC/,"IG carousel",,Lifetime,1800,1500,30,1,0,1,2'
       ].join('\n'),
       'utf8'
     );
@@ -238,11 +283,11 @@ describe('Social Analytics CSV/ZIP Import & Historical Reporting Integration', (
 
     expect(resDay2.status).toBe(201);
 
-    // Replace only snapshotDate 2026-12-12; verify 2026-12-11 remains unchanged
+    // Replace only snapshotDate 2026-12-12 for savelixhospital1826; verify 2026-12-11 and manasu_mukkiyam remain unchanged
     const correctedDay2Csv = Buffer.from(
       [
         '"Post ID","Account ID","Account username","Account name",Description,"Duration (sec)","Publish time",Permalink,"Post type","Data comment",Date,Views,Reach,Likes,Shares,Follows,Comments,Saves',
-        '18012537113990908,17841470976576240,manasu_mukkiyam,"Dr.Jaya_Psychologist","Corrected",49,"11/30/2026 09:24",https://www.instagram.com/reel/DgX7im0OaKW/,"IG reel",,Lifetime,1850,1520,31,1,0,1,2'
+        '17974319361197394,17841475183576332,savelixhospital1826,"SAVELIX","Corrected",0,"12/03/2026 02:26",https://www.instagram.com/p/Dge6aO8oMzC/,"IG carousel",,Lifetime,1850,1520,31,1,0,1,2'
       ].join('\n'),
       'utf8'
     );
@@ -259,12 +304,33 @@ describe('Social Analytics CSV/ZIP Import & Historical Reporting Integration', (
     const reportDay1 = await request(app)
       .get('/api/v1/crm/analytics/instagram/report?snapshotDate=2026-12-11')
       .set('Cookie', [`savelix_session=${ADMIN_SESSION}`]);
-    expect(reportDay1.body.data.posts[0].views).toBe(1558);
+    expect(reportDay1.body.data.account_id).toBe('17841475183576332');
+    expect(reportDay1.body.data.account_username).toBe('savelixhospital1826');
+    expect(reportDay1.body.data.posts).toHaveLength(2);
+    expect(reportDay1.body.data.snapshot_totals.views).toBe(849);
 
     const reportDay2 = await request(app)
       .get('/api/v1/crm/analytics/instagram/report?snapshotDate=2026-12-12')
       .set('Cookie', [`savelix_session=${ADMIN_SESSION}`]);
+    expect(reportDay2.body.data.posts).toHaveLength(1);
     expect(reportDay2.body.data.posts[0].views).toBe(1850);
+    expect(reportDay2.body.data.import_history.some((h: { id: string }) => h.id === legacyImportId)).toBe(false);
+
+    const overviewRes = await request(app)
+      .get('/api/v1/crm/analytics/overview')
+      .set('Cookie', [`savelix_session=${ADMIN_SESSION}`]);
+    const igSourceOverview = overviewRes.body.data.sources.find(
+      (s: { source_type: string }) => s.source_type === 'instagram'
+    );
+    expect(igSourceOverview.metrics_summary.views).toBe(1850);
+
+    // Confirm historical manasu_mukkiyam record on 2026-12-12 was NOT deleted by replace
+    const legacyRowCheck = await pool.query<{ metric_value: string }>(
+      `SELECT metric_value FROM analytics_metric_records WHERE last_import_id = $1`,
+      [legacyImportId]
+    );
+    expect(legacyRowCheck.rows).toHaveLength(1);
+    expect(Number(legacyRowCheck.rows[0].metric_value)).toBe(1558);
 
     // Non-existent snapshot date returns has_data=false without substituting another date
     const emptySnapshot = await request(app)
@@ -272,6 +338,104 @@ describe('Social Analytics CSV/ZIP Import & Historical Reporting Integration', (
       .set('Cookie', [`savelix_session=${ADMIN_SESSION}`]);
     expect(emptySnapshot.body.data.has_data).toBe(false);
     expect(emptySnapshot.body.data.posts).toEqual([]);
+  });
+
+  it('scopes Instagram duplicate CSV check by account_id so identical SHA-256 and snapshotDate work independently across accounts', async () => {
+    const sharedSha256 = crypto.createHash('sha256').update(SAMPLE_INSTAGRAM_CSV).digest('hex');
+
+    const igSourceRes = await pool.query<{ id: string }>(
+      `INSERT INTO analytics_sources (source_type, display_name, is_enabled, sync_status)
+       VALUES ('instagram', 'Instagram Clinical Outreach (CSV)', TRUE, 'HEALTHY')
+       ON CONFLICT (source_type) DO UPDATE SET display_name = EXCLUDED.display_name
+       RETURNING id`
+    );
+    const igSourceId = igSourceRes.rows[0].id;
+
+    // Seed an earlier import for previous account manasu_mukkiyam with the exact same CSV SHA-256 & snapshotDate
+    const legacyImportRes = await pool.query<{ id: string }>(
+      `INSERT INTO analytics_csv_imports (
+         source_id, uploaded_by, file_name, file_size_bytes, file_sha256,
+         import_mode, status, snapshot_date, rows_total, rows_imported, rows_ignored, records_upserted, metadata
+       )
+       VALUES ($1, $2, 'Nov-12-2026_Dec-11-2026_1690198549430479.csv', $3, $4, 'standard', 'SUCCESS', '2026-12-11', 3, 1, 2, 7, $5::jsonb)
+       RETURNING id`,
+      [
+        igSourceId,
+        ADMIN_ID,
+        SAMPLE_INSTAGRAM_CSV.length,
+        sharedSha256,
+        JSON.stringify({ account_id: '17841470976576240', account_username: 'manasu_mukkiyam' })
+      ]
+    );
+    const legacyImportId = legacyImportRes.rows[0].id;
+    const legacyDimHash = sha256('account_id:17841470976576240|post_id:18012537113990908');
+    await pool.query(
+      `INSERT INTO analytics_metric_records (
+         source_id, metric_key, metric_value, dimensions, dimensions_hash,
+         reporting_period_start, reporting_period_end, granularity, last_import_id
+       )
+       VALUES ($1, 'views', 1558, $2::jsonb, $3, '2026-12-11', '2026-12-11', 'lifetime', $4)`,
+      [
+        igSourceId,
+        JSON.stringify({
+          ingestion_origin: 'csv',
+          scope: 'post_lifetime',
+          account_id: '17841470976576240',
+          account_username: 'manasu_mukkiyam',
+          post_id: '18012537113990908'
+        }),
+        legacyDimHash,
+        legacyImportId
+      ]
+    );
+
+    // First import of the exact same CSV SHA-256 & snapshotDate for SAVELIX (17841475183576332) must succeed
+    const savelixUploadRes = await request(app)
+      .post('/api/v1/crm/analytics/instagram/import?fileName=Nov-12-2026_Dec-11-2026_1690198549430479.csv&snapshotDate=2026-12-11')
+      .set('Cookie', [`savelix_session=${ADMIN_SESSION}`])
+      .set('X-CSRF-Token', adminCsrf)
+      .set('Content-Type', 'application/octet-stream')
+      .send(SAMPLE_INSTAGRAM_CSV);
+
+    expect(savelixUploadRes.status).toBe(201);
+    expect(savelixUploadRes.body.data.rows_imported).toBe(2);
+    expect(savelixUploadRes.body.data.rows_ignored).toBe(1);
+    expect(savelixUploadRes.body.data.records_upserted).toBe(14);
+
+    // Second upload of the exact same CSV SHA-256 & snapshotDate for SAVELIX itself must still reject as duplicate
+    const savelixDupRes = await request(app)
+      .post('/api/v1/crm/analytics/instagram/import?fileName=Nov-12-2026_Dec-11-2026_1690198549430479.csv&snapshotDate=2026-12-11')
+      .set('Cookie', [`savelix_session=${ADMIN_SESSION}`])
+      .set('X-CSRF-Token', adminCsrf)
+      .set('Content-Type', 'application/octet-stream')
+      .send(SAMPLE_INSTAGRAM_CSV);
+
+    expect(savelixDupRes.status).toBe(409);
+    expect(savelixDupRes.body.error.code).toBe('DUPLICATE_CSV_IMPORT');
+
+    // Verify previous account's import history & metric record remain completely intact in DB
+    const legacyImportCheck = await pool.query<{ id: string }>(
+      'SELECT id FROM analytics_csv_imports WHERE id = $1',
+      [legacyImportId]
+    );
+    expect(legacyImportCheck.rows).toHaveLength(1);
+
+    const legacyMetricCheck = await pool.query<{ metric_value: string }>(
+      'SELECT metric_value FROM analytics_metric_records WHERE last_import_id = $1',
+      [legacyImportId]
+    );
+    expect(legacyMetricCheck.rows).toHaveLength(1);
+    expect(Number(legacyMetricCheck.rows[0].metric_value)).toBe(1558);
+
+    // Verify SAVELIX report only includes SAVELIX import history and posts
+    const reportRes = await request(app)
+      .get('/api/v1/crm/analytics/instagram/report?snapshotDate=2026-12-11')
+      .set('Cookie', [`savelix_session=${ADMIN_SESSION}`]);
+    expect(reportRes.status).toBe(200);
+    expect(reportRes.body.data.posts).toHaveLength(2);
+    expect(reportRes.body.data.snapshot_totals.views).toBe(849);
+    expect(reportRes.body.data.import_history).toHaveLength(1);
+    expect(reportRes.body.data.import_history[0].id).toBe(savelixUploadRes.body.data.import_id);
   });
 
   it('imports YouTube ZIP, preserves zeros, separates export vs daily end dates, and preserves non-CSV records during replace', async () => {
